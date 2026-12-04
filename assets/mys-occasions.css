@@ -53,8 +53,8 @@
   width:clamp(20rem,42vw,35rem);aspect-ratio:1;
   border-radius:50%;
   border:1px solid #e8c38b80;
-  box-shadow:0 0 0 10px #ffffff06,0 0 0 11px #dcb89b47,0 0 0 29px #ffffff03,0 0 0 30px #dcb89b35;
 }
+.birthday-scene--cover .birthday-scenery::before,.birthday-scene--cover .birthday-scenery::after {content:none}
 .birthday-scenery::after {right:auto;top:auto;bottom:-17rem;left:-12rem;width:32rem}
 .birthday-scene--story .birthday-scenery::before {width:13rem;height:190%;right:5%;top:-75%;border-radius:50%;transform:rotate(-28deg);border-width:5px;border-color:#efb28b33}
 .birthday-scene--rendezvous .birthday-scenery::before {border-radius:0;transform:rotate(36deg);top:45%;right:-6rem}

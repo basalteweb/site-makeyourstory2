@@ -6,7 +6,7 @@ export const occasions={
   'billet-doux':{label:'Déclaration d’amour',category:'amour',product:'studio-amour',name:'Billet doux',image:'/images/hero-couple.webp',first:'Qu’aimeriez-vous lui dire aujourd’hui ? Un petit moment à deux peut être un joli point de départ.',sample:{title:'Notre banc',message:'À Clermont, il y a un banc qui restera toujours un peu à nous.',story:'Quand on passe devant, tu me demandes encore si on a cinq minutes. C’est ma question préférée.',signature:'Avec toi, toujours.'}},
   'a-table':{label:'Invitation libre',category:'invitation',product:'studio-invitation',name:'À la même table',image:'/images/cat-autres-evenements.webp',first:'Pour quelle occasion aimeriez-vous réunir vos invités ? Racontez-moi la soirée ou la journée que vous imaginez.',sample:{title:'On remet le couvert ?',message:'Il manque quelque chose à cette grande table. Vous.',story:'On a retrouvé le carnet de recettes de Paulette. Dimanche, on tente son fameux gratin. À vous de nous dire si on y est presque.',location:'Chez nous',details:'Dimanche à midi',signature:'Léa et Paul'}}
 };
-export const occasionTemplates=Object.fromEntries(Object.entries(occasions).map(([slug,t])=>[slug,{...t,amount:990,css:'/assets/mys-occasions.css?v=anniversaire-soiree-1',sample:slug==='confettis'?{...t.sample}:{...t.sample,photoUrl:t.image}}]));
+export const occasionTemplates=Object.fromEntries(Object.entries(occasions).map(([slug,t])=>[slug,{...t,amount:990,css:'/assets/mys-occasions.css?v=anniversaire-soiree-2',sample:slug==='confettis'?{...t.sample}:{...t.sample,photoUrl:t.image}}]));
 
 const fullDate = new Intl.DateTimeFormat('fr-FR', {
   weekday:'long', day:'numeric', month:'long', year:'numeric', timeZone:'UTC'

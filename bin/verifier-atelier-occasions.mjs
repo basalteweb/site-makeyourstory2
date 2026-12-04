@@ -45,6 +45,9 @@ for(const slug of ['eternite','joyeuses-fetes','premiers-jours','confettis','bil
     console.log('ANNIVERSAIRE_PROPOSITION_ACCEPTEE');
   }
   if(slug==='joyeuses-fetes'){
+    assert.ok(html.includes('class="mf-album"'));
+    assert.ok(html.includes('id="noel-page-famille"'));
+    assert.ok(html.includes('href="#noel-page-dernier-mot"'));
     const response=await(await request(draft+'/conversation',JSON.stringify({step:'family',message:'Nous avons décoré le sapin avec nos enfants Hugo et Lou. Hugo a six ans et Lou a un an.',history:[]}),true)).json();
     assert.ok(response.patch.familyStory);
     assert.doesNotMatch(response.patch.familyStory,/premier Noël/i);
