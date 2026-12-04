@@ -62,7 +62,7 @@ async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl 
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-atelier">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-atelier"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-revelation">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-revelation"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -137,30 +137,39 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     +area('La lettre du Père Noël','santaNote',c.santaNote,'maxlength="850" spellcheck="true" rows="5"')
     +'<button type="button" class="button button--ghost" data-mys-letter-example="santaNote" hidden>Essayer une lettre du Père Noël</button>'
     +'</details>';
-  function guideHtml(path,mode) {
+  function guideHtml(path,mode,draft) {
+    const photoTools=(slot,label,has)=>`<div class="mys-guide-photo-slot">
+      <p>${label} <small data-mys-guide-photo-status="${slot}">${has?'Photo ajoutée':''}</small></p>
+      <div class="mys-guide-actions">
+        <button type="button" class="button button--ghost mys-guide-camera" data-mys-guide-photo="${slot}" data-mys-photo-camera>Prendre une photo</button>
+        <button type="button" class="button button--ghost" data-mys-guide-photo="${slot}">Choisir une photo</button>
+      </div></div>`;
     return `<section class="mys-guide" aria-labelledby="mys-guide-title" data-mys-guide data-mode="${e(mode)}" data-turn-endpoint="${path}/conversation">
       <header class="mys-guide-intro">
         <p class="mys-guide-kicker">L’ATELIER · JOYEUSES FÊTES</p>
         <h2 id="mys-guide-title">Votre Noël, dans une enveloppe.</h2>
-        <p>Racontez un souvenir comme à un proche. Le guide IA lui donne une place dans votre carte, sous vos yeux.</p>
+        <p>Racontez votre Noël à votre rythme. Quand vous avez fini, découvrez la carte créée à partir de vos souvenirs.</p>
       </header>
       ${mode==='demo'?'<p class="mys-guide-note">Démonstration avec des réponses simulées, sans appel à l’IA.</p>':''}
-      <div class="mys-guide-steps">
-        <span data-mys-guide-progress>Étape 1 sur 5</span>
-        <label for="mys-guide-step" class="mys-guide-section-picker">Chapitre <select id="mys-guide-step" data-mys-guide-step>
-        ${Object.entries(storySteps).map(([k,v])=>`<option value="${k}" data-question="${e(v.question)}">${e(v.label)}</option>`).join('')}</select></label>
-      </div>
+      <div class="mys-guide-conversation-heading"><span aria-hidden="true">✦</span> Votre échange avec le guide IA</div>
+      <select id="mys-guide-step" data-mys-guide-step hidden aria-label="Étape du dialogue">
+        ${Object.entries(storySteps).map(([k,v])=>`<option value="${k}">${e(v.label)}</option>`).join('')}</select>
       <div class="mys-guide-thread" role="log" aria-live="polite" aria-label="Conversation avec le guide">
         <p data-role="assistant">${e(storySteps.opening.question)}</p></div>
       <form data-mys-guide-form>
-        <label for="mys-story-message">Écrivez avec vos mots</label><textarea id="mys-story-message" name="storyMessage" rows="3" maxlength="2000" required placeholder="Ex. Cette année, on a décoré le sapin avec mamie…"></textarea>
-        <div class="mys-guide-actions mys-guide-actions--primary"><button type="submit" class="button button--pink">Envoyer au guide</button><button type="button" class="button button--ghost" data-mys-guide-skip>Passer</button></div>
+        <label for="mys-story-message">Votre réponse</label><textarea id="mys-story-message" name="storyMessage" rows="3" maxlength="2000" required placeholder="Écrivez comme vous parleriez à un proche…"></textarea>
+        <div class="mys-guide-actions mys-guide-actions--primary"><button type="submit" class="button button--pink" aria-keyshortcuts="Enter">Envoyer au guide</button><button type="button" class="button button--ghost" data-mys-guide-skip>Passer cette question</button></div>
       </form>
-      <details class="mys-guide-extras"><summary>Ajouter des photos <span>facultatif</span></summary>
-        <div class="mys-guide-actions"><button type="button" class="button button--ghost" data-mys-guide-photo="photo">Photo de vos proches</button>
-        <button type="button" class="button button--ghost" data-mys-guide-photo="venue_photo">Photo de votre Noël</button></div>
+      <details class="mys-guide-extras" data-mys-guide-photo-tools><summary>Ajouter des photos <span>facultatif</span></summary>
+        ${photoTools('photo','Vos proches',draft.has_photo)}
+        ${photoTools('venue_photo','Votre décor de Noël',draft.has_venue_photo)}
       </details>
-      <div class="mys-guide-preview-row"><a href="${path}/apercu" data-mys-open-full>Voir toute ma création <span aria-hidden="true">↓</span></a><span>Aperçu gratuit</span></div>
+      <button type="button" class="mys-guide-finish" data-mys-guide-finish hidden>J’ai fini de raconter</button>
+      <div class="mys-guide-reveal" data-mys-guide-reveal hidden>
+        <p class="mys-guide-kicker">UNE ENVELOPPE POUR VOUS</p><p>Votre carte est prête à être découverte.</p>
+        <a class="button button--pink" href="${path}/apercu" data-mys-open-full>Découvrir ma carte</a>
+        <span>Aperçu gratuit, aucun paiement à cette étape.</span>
+      </div>
       ${mode==='openai'?'<p class="mys-guide-note">Guide facultatif. En choisissant « Envoyer au guide », vos textes sont traités par OpenAI pour vous proposer une formulation. Vos photos ne lui sont pas envoyées. <a href="/confidentialite.html#guide-ia">En savoir plus</a>.</p>':''}
       <p class="mys-guide-note" role="status" data-mys-guide-status></p>
       <noscript><p>Le dialogue interactif nécessite JavaScript. Le studio manuel et l’aperçu restent disponibles.</p></noscript>
@@ -305,7 +314,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +'<p class="px-quiet" data-mys-save-status role="status">Le texte, les photos et les chapitres se mettent à jour dans l’aperçu après l’enregistrement.</p>'
       +submit('Enregistrer et voir mon aperçu'),'enctype="multipart/form-data" data-mys-draft-form');
     const mode=!locked&&t.category==='voeux'?modeFor(req):null;
-    const guide=mode?guideHtml(path,mode):'';
+    const guide=mode?guideHtml(path,mode,d):'';
     const editor=mode?`${guide}<details class="mys-manual-edit" data-mys-manual-edit><summary>Modifier directement les textes ou les photos</summary>${edit}</details>`:edit;
     const paymentWaiting=locked && req.query.paiement==='confirmation';
     const editPanel=panel(mode?'Créez à votre rythme':'Votre brouillon est privé',`<p>${mode?'Brouillon privé, création et aperçu gratuits. '+e(euro(t.amount))+' TTC seulement si vous publiez.':e(euro(t.amount))+' TTC uniquement au moment de publier. Aucun paiement demandé pour créer ou prévisualiser.'}</p>
@@ -313,9 +322,9 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours.</p>':(mode?'':'<p class="mys-mobile-preview-link"><a href="#mys-studio-preview">Voir l’aperçu en direct ↓</a></p>')+editor}${mode?'':`<p${locked?'':' data-mys-full-preview'}>${preview}</p>`}
       ${locked&&!paymentWaiting?post(`${path}/annuler`,submit('Annuler cette tentative',true)):''}`);
     const draftPhoto=d.has_photo?`${path}/photo.webp`:null;
-    const side=locked?'':`<aside id="mys-studio-preview" tabindex="-1" class="mys-studio-side" aria-label="Aperçu de votre création"><h2>Aperçu privé</h2><p>Le filigrane disparaît à la publication. <a data-mys-open-full href="${path}/apercu">Voir toute ma création</a></p>
+    const side=locked||mode?'':`<aside id="mys-studio-preview" tabindex="-1" class="mys-studio-side" aria-label="Aperçu de votre création"><h2>Aperçu privé</h2><p>Le filigrane disparaît à la publication. <a data-mys-open-full href="${path}/apercu">Voir toute ma création</a></p>
       <div class="mys-studio-side__preview" data-mys-studio-preview>${await renderPreview(d.template,c,draftPhoto,true,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null,true,classicFor(req))}</div></aside>`;
-    showPrivate(res,`Votre création · ${t.name}`,`<div class="mys-creation-stage">${editPanel}${side}</div>`,req.user,d.template);
+    showPrivate(res,`Votre création · ${t.name}`,`<div class="mys-creation-stage${mode?' mys-creation-stage--conversation':''}">${editPanel}${side}</div>`,req.user,d.template);
   });
   router.post(`${route}/conversation`,async(req,res)=>{
     assert(modeFor(req),404,'Le guide n’est pas disponible.');

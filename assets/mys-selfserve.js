@@ -1,6 +1,7 @@
 'use strict';
 const weddingRevealObservers=new WeakMap();
 const form=document.querySelector('[data-mys-draft-form]');
+let flushDraftChanges=async()=>true;
 if(form){
   const revision=form.elements.revision;
   const status=form.querySelector('[data-mys-save-status]');
@@ -22,6 +23,8 @@ if(form){
     remove.disabled=!available;
     const label=remove.closest('[data-mys-media-remove]')||remove.closest('label');
     if(label) label.hidden=!available;
+    const photoStatus=document.querySelector(`[data-mys-guide-photo-status="${slot.name}"]`);
+    if(photoStatus)photoStatus.textContent=available?'Photo ajoutée':'';
   }
   function refreshPreview(html){
     if(!side||typeof html!=='string')return;
@@ -69,7 +72,7 @@ if(form){
     let failed=false;
     inflight=(async()=>{
       try{
-        say(media.some(state=>state.file||state.removed)?'Mise à jour des photos et de l’aperçu…':'Enregistrement du brouillon…');
+        say(media.some(state=>state.file||state.removed)?'Enregistrement des photos…':'Enregistrement du brouillon…');
         const response=await fetch(action.href,{method:'POST',body:payload,headers:{'X-Studio':'1'},credentials:'same-origin'});
         const data=await response.json();
         if(!response.ok||!Number.isInteger(data.revision))throw new Error(data.error||'Brouillon non enregistré.');
@@ -87,7 +90,7 @@ if(form){
         }
         // Do not show earlier text/photos when a later edit is already queued.
         if(change===captured)refreshPreview(data.html);
-        say(change===captured?'Brouillon et aperçu à jour.':'Enregistrement des modifications suivantes…');
+        say(change===captured?(side?'Brouillon et aperçu à jour.':'Brouillon enregistré.'):'Enregistrement des modifications suivantes…');
         return true;
       }catch(error){
         failed=true;
@@ -107,6 +110,11 @@ if(form){
     })();
     return inflight;
   }
+  flushDraftChanges=async()=>{
+    clearTimeout(timer);
+    if(inflight&&!(await inflight))return false;
+    return change===synced || Boolean(await startSave(true));
+  };
 
   form.addEventListener('input',event=>{
     const element=event.target;
@@ -280,32 +288,51 @@ if(storyGuide&&form){
   const storyForm=storyGuide.querySelector('[data-mys-guide-form]');
   const thread=storyGuide.querySelector('[role=log]');
   const step=storyGuide.querySelector('[data-mys-guide-step]');
-  const progress=storyGuide.querySelector('[data-mys-guide-progress]');
   const guideStatus=storyGuide.querySelector('[data-mys-guide-status]');
   const promptBox=storyForm.elements.storyMessage;
-  const manual=document.querySelector('[data-mys-manual-edit]');
+  const finish=storyGuide.querySelector('[data-mys-guide-finish]');
+  const reveal=storyGuide.querySelector('[data-mys-guide-reveal]');
+  const photoTools=storyGuide.querySelector('[data-mys-guide-photo-tools]');
   const history=[];
-  let busy=false;
+  let busy=false,closed=false;
+  if(['familyStory','decorStory'].some(name=>form.elements.namedItem(name)?.value.trim()))finish.hidden=false;
   const message=(role,text)=>{
     const line=document.createElement('p');
     line.dataset.role=role;line.textContent=text;
     thread.append(line);thread.scrollTop=thread.scrollHeight;
   };
-  const showStep=()=>{progress.textContent=`Étape ${step.selectedIndex+1} sur ${step.options.length}`;};
-  step.addEventListener('change',()=>{showStep();const question=step.selectedOptions[0]?.dataset.question;if(question)message('assistant',question);promptBox.focus();});
+  const complete=()=>{
+    if(closed)return;
+    closed=true;
+    finish.hidden=true;
+    storyForm.hidden=true;
+    reveal.hidden=false;
+    reveal.querySelector('a').focus({preventScroll:true});
+    reveal.scrollIntoView({block:'nearest'});
+  };
+  finish.addEventListener('click',()=>{
+    if(busy)return;
+    if(promptBox.value.trim()){guideStatus.textContent='Envoyez votre dernier message, ou effacez-le, avant de terminer.';promptBox.focus();return;}
+    complete();
+  });
   async function sendTurn(text,{skip=false}={}){
-    if(busy||!text.trim())return;
+    if(busy||closed||!text.trim())return;
+    if(skip&&promptBox.value.trim()){guideStatus.textContent='Vos mots sont encore dans le champ. Envoyez-les ou effacez-les avant de passer.';promptBox.focus();return;}
+    if(!skip&&!finish.hidden&&/^(?:c[’']est tout|c[’']est bon|j[’']ai fini|termin[ée]|voir ma carte)[.!\s]*$/i.test(text.trim())){
+      message('user',text);promptBox.value='';complete();return;
+    }
     busy=true;
     guideStatus.textContent='';
     const before = new Map(Array.from(form.elements).filter(x=>x.name).map(x=>[x.name,x.value]));
     const selected=step.value;
-    const controls=[...storyForm.querySelectorAll('button'),step];
+    const controls=[...storyForm.querySelectorAll('button'),step,finish];
     controls.forEach(x=>x.disabled=true);
     const loading=document.createElement('p');
     loading.dataset.role='assistant';
-    loading.textContent='Je prépare une proposition…';
+    loading.textContent='Le guide prépare sa réponse…';
     thread.append(loading);thread.scrollTop=thread.scrollHeight;
     try{
+      if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
       const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify({step:selected,message:text,history:history.slice(-6)})});
       if(!answer.ok)throw new Error('Guide indisponible');
       const data=await answer.json();
@@ -323,25 +350,43 @@ if(storyGuide&&form){
           changed++;
         }
       }
-      message('assistant',data.reply);
-      if(changed)guideStatus.textContent='Proposition ajoutée à votre carte.';
+      if(changed)finish.hidden=false;
       if(protectedEdits)guideStatus.textContent='Vos retouches en cours ont été conservées.';
       history.push({role:'user',text},{role:'assistant',text:data.reply});
       if(Array.from(step.options).some(o=>o.value===data.next))step.value=data.next;
-      showStep();
       if(!skip&&promptBox.value.trim()===text.trim())promptBox.value='';
+      if(data.next==='review')complete();
+      else {
+        message('assistant',data.reply);
+        if(/\bphotos?\b/i.test(data.reply))photoTools.open=true;
+      }
     }catch{
       loading.remove();
-      message('assistant','Je n’ai pas pu préparer cette réponse. Tes mots sont toujours dans le champ ; réessaie ou modifie la carte directement.');
+      message('assistant','Je n’ai pas pu répondre cette fois. Vos mots sont toujours dans le champ. Vous pouvez réessayer ou continuer sans le guide.');
     }finally{
       controls.forEach(x=>x.disabled=false);busy=false;
     }
   }
   storyForm.addEventListener('submit',event=>{event.preventDefault();void sendTurn(promptBox.value.trim());});
+  promptBox.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'||event.shiftKey||event.isComposing||event.keyCode===229)return;
+    event.preventDefault();
+    if(!busy&&!closed&&promptBox.value.trim())storyForm.requestSubmit();
+  });
   storyGuide.querySelector('[data-mys-guide-skip]').addEventListener('click',()=>void sendTurn('Passer',{skip:true}));
+  const mediaAccept=new Map();
   for(const button of storyGuide.querySelectorAll('[data-mys-guide-photo]'))button.addEventListener('click',()=>{
-    if(manual)manual.open=true;
-    form.elements.namedItem(button.dataset.mysGuidePhoto)?.click();
+    const input=form.elements.namedItem(button.dataset.mysGuidePhoto);
+    if(!input)return;
+    if(!mediaAccept.has(input))mediaAccept.set(input,input.accept);
+    if(button.hasAttribute('data-mys-photo-camera')){
+      input.accept='image/*';
+      input.setAttribute('capture','environment');
+    }else{
+      input.accept=mediaAccept.get(input);
+      input.removeAttribute('capture');
+    }
+    input.click();
   });
 }
 if(form)for(const link of document.querySelectorAll('[data-mys-full-preview] a,[data-mys-open-full]')){
