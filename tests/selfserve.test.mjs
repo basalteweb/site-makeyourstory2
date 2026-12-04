@@ -103,7 +103,7 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   assert.equal(created,0);
   const pay=await expectStatus(await alice(draft+'/payer',{terms:'on',validation:stamp,amount:'1'}),303);
   assert.equal(pay.headers.get('location'),'https://checkout.stripe.com/c/pay/localtest');
-  assert.equal(checkout.amount_total,1490);assert.equal(checkout.customer_email,'alice@example.invalid');
+  assert.equal(checkout.amount_total,990);assert.equal(checkout.customer_email,'alice@example.invalid');
   assert.match(await (await expectStatus(await alice(draft+'?paiement=confirmation'),200)).text(),/data-mys-payment-poll/);
   assert.deepEqual(await (await expectStatus(await alice(draft+'/paiement-etat'),200)).json(),{state:'pending'});
   await expectStatus(await anon(draft+'/paiement-etat'),303);
@@ -125,7 +125,7 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   assert.equal((await one(db,'select count(public_key)::int as num from selfserve_purchases')).num,0);
   checkout.status='complete';checkout.payment_status='paid';
   checkout.customer_details={email:'different@example.invalid'};
-  checkout.payment_intent={id:'pi_test_local',status:'succeeded',amount_received:1490,currency:'eur',latest_charge:{paid:true,captured:true,created:Math.floor(Date.now()/1000),amount_refunded:0,receipt_url:'https://pay.stripe.com/receipts/test-receipt'}};
+  checkout.payment_intent={id:'pi_test_local',status:'succeeded',amount_received:990,currency:'eur',latest_charge:{paid:true,captured:true,created:Math.floor(Date.now()/1000),amount_refunded:0,receipt_url:'https://pay.stripe.com/receipts/test-receipt'}};
   await expectStatus(await webhook('evt_paid'),200);
   await expectStatus(await webhook('evt_paid'),200);
   await expectStatus(await webhook('evt_paid_new_id','checkout.session.async_payment_succeeded'),200);
@@ -154,7 +154,7 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   const accountOrder=await (await expectStatus(await alice(orderHref),200)).text();
   assert.match(accountOrder,/Durée de publication prévue : 12 mois/);
   assert.match(accountOrder,/Reçu de paiement Stripe/);
-  assert.match(accountOrder,/14,90/);
+  assert.match(accountOrder,/9,90/);
   assert.match(accountOrder,new RegExp(draft));
   for (const route of ['/','/faire-parts.html','/tarifs.html','/comment-ca-marche.html','/faq.html','/contact.html','/a-propos.html','/professionnels.html']) {
     const view=await (await expectStatus(await anon(route),200)).text();
@@ -162,7 +162,7 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
     assert.doesNotMatch(view,/Album Émotion|album-emotion\.html|72 heures/);
     if (['/','/faire-parts.html','/tarifs.html'].includes(route)) {
       assert.match(view,/Joyeuses fêtes/);assert.match(view,/Éternité/);
-      assert.match(view,/9,90/);assert.match(view,/14,90/);
+      assert.match(view,/9,90/);assert.doesNotMatch(view,/14,90/);
     }
   }
   for(const path of ['/album-emotion.html','/categories/anniversaire.html','/stories/demo/album-emotion.html','/exemples.html']) {

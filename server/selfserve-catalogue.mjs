@@ -1,5 +1,5 @@
 export const templates = Object.freeze({
-  eternite: { name:'Éternité', product:'mariage', amount:1490, category:'mariage', css:'/assets/mys-eternite.css',
+  eternite: { name:'Éternité', product:'mariage', amount:990, category:'mariage', css:'/assets/mys-eternite.css',
     sample:{ title:'Camille & Julien', message:'Nous serions heureux de vous retrouver pour célébrer notre mariage, entourés de ceux qui comptent le plus pour nous.',
       signature:'Camille et Julien', date:'2027-06-26', location:'Domaine des Tilleuls', photoUrl:'/images/demo-mariage-01.webp', venuePhotoUrl:'/images/demo-mariage-02.webp',
       story:'Tout a commencé par un café qui devait durer dix minutes. Il y a eu des voyages, des matins ordinaires devenus précieux, et un jour cette évidence : nous voulions écrire la suite ensemble.',
