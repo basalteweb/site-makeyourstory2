@@ -21,7 +21,7 @@ image="makeyourstory-atelier:${rev:0:8}"
 docker image inspect "$image" >/dev/null
 # Confirm that the tested image serves the same source revision as the checkout.
 mapfile -t artwork < <(gitp ls-tree -r --name-only "$rev" -- assets | grep -E '^assets/(mys-edition[^/]*|mys-mariage-cafe|mys-noel-estampe)\.(css|webp|woff2)$')
-sources=(server/selfserve.mjs server/selfserve-catalogue.mjs server/public-studio.mjs server/template-joyeuses-fetes.mjs server/occasion-guide.mjs server/occasion-conversation.mjs server/occasion-photo-offer.mjs server/story-dialogue.mjs server/occasion-designs.mjs server/occasion-art.mjs assets/mys-direction.css assets/mys-atelier.css assets/mys-selfserve.js)
+sources=(server/selfserve.mjs server/selfserve-catalogue.mjs server/public-studio.mjs server/template-joyeuses-fetes.mjs server/occasion-guide.mjs server/occasion-conversation.mjs server/occasion-photo-offer.mjs server/christmas-photo-offer.mjs server/occasion-rewrite.mjs server/story-dialogue.mjs server/occasion-designs.mjs server/occasion-art.mjs assets/mys-direction.css assets/mys-atelier.css assets/mys-selfserve.js)
 paths=("${sources[@]}" "${artwork[@]}")
 actual=$(docker run --rm "$image" sha256sum "${paths[@]}")
 expected=$(for path in "${paths[@]}"; do hash=$(gitp show "$rev:$path" | sha256sum); printf '%s  %s\n' "${hash%% *}" "$path"; done)

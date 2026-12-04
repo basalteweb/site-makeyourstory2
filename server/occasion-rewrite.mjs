@@ -68,7 +68,9 @@ export async function proposeDraftRewrite(slug,state={},options={}){
   assert(hasDraftRewriteText(slug,state),400,'Ajoutez un message ou un souvenir avant de le retravailler.');
   assert(storyMode(options.env??process.env)==='openai',503,'Le studio ne peut pas proposer de nouveau texte pour le moment.');
   const christmas=slug==='joyeuses-fetes';
-  let eligible=christmas?christmasKeys.filter(k=>state[k]||k==='message'):ordinaryKeys;
+  // The Christmas composer knows which sections have a story. Include their
+  // headings even on older drafts that saved only the body of the memory.
+  let eligible=christmas?christmasKeys:ordinaryKeys;
   const raw={step:'finale',eligible,history:[],message:'Proposez une nouvelle rédaction complète à lire aux destinataires, en conservant exactement les faits, les prénoms, les lieux, les dates et les horaires du brouillon, même si ces informations apparaissent uniquement dans le récit.'};
   let result;
   if(slug==='confettis'){

@@ -300,3 +300,25 @@
 @media print {
   .mf-edition .mf-cinema[open]>.mf-cinema-toggle,.mf-edition .mw-turn,.mf-edition .mf-album-nav { display:none }
 }
+
+/* These decorative plates belong to the story, independently of personal photos. */
+.mf-edition [data-winter-illustration="sapin"] { --mw-plate:url("/assets/mys-edition-noel-sapin.webp"); --mw-plate-position:50% 52% }
+.mf-edition [data-winter-illustration="ornement"] { --mw-plate:url("/assets/mys-edition-noel-ornement.webp"); --mw-plate-position:50% 57% }
+.mf-edition [data-winter-illustration="biscuits"] { --mw-plate:url("/assets/mys-edition-noel-biscuits.webp"); --mw-plate-position:50% 57% }
+.mf-edition [data-winter-illustration="lanterne"] { --mw-plate:url("/assets/mys-edition-noel-lanterne.webp"); --mw-plate-position:50% 53% }
+.mf-edition [data-winter-illustration="lettre"] { --mw-plate:url("/assets/mys-edition-noel-lettre.webp"); --mw-plate-position:50% 54% }
+.mf-edition :is(.mw-frontispiece,.mw-boughs)[data-winter-illustration],
+.mf-edition.mf-card .mf-memory[data-winter-illustration]:not(.mf-memory--has-photo)::before {
+  background-image:var(--mw-plate);
+  background-repeat:no-repeat;
+  background-size:cover;
+  background-position:var(--mw-plate-position);
+}
+.mf-edition .mw-boughs[data-winter-illustration]::after { content:none }
+@container (max-width:670px) {
+  .mf-edition.mf-card .mf-memory[data-winter-illustration]:not(.mf-memory--has-photo)::before {
+    height:auto;
+    min-height:0;
+    aspect-ratio:3/2;
+  }
+}

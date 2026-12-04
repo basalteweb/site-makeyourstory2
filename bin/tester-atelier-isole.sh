@@ -11,7 +11,7 @@ password=$(openssl rand -hex 24)
 cleanup(){ docker rm -f -v "$app" "$db" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 docker build --quiet -t "$image" .
-docker run --rm -v "$PWD/tests:/srv/makeyourstory/tests:ro" "$image" node --test tests/occasion-guide.test.mjs tests/occasion-conversation.test.mjs tests/occasion-photo-offer.test.mjs tests/story-dialogue.test.mjs tests/occasion-art.test.mjs tests/occasion-rewrite.test.mjs tests/collection-edition.test.mjs
+docker run --rm -v "$PWD/tests:/srv/makeyourstory/tests:ro" "$image" node --test tests/occasion-guide.test.mjs tests/occasion-conversation.test.mjs tests/occasion-photo-offer.test.mjs tests/story-dialogue.test.mjs tests/occasion-art.test.mjs tests/occasion-rewrite.test.mjs tests/collection-edition.test.mjs tests/christmas-photo-offer.test.mjs tests/winter-edition-render.test.mjs
 docker network create "$net" >/dev/null
 docker run -d --name "$db" --network "$net" -e POSTGRES_PASSWORD="$password" postgres:17-bookworm >/dev/null
 for i in {1..45}; do docker exec "$db" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
@@ -21,3 +21,4 @@ docker run -d --name "$app" --network "$net" --env-file <(docker exec makeyourst
   -e DATABASE_URL="postgres://postgres:$password@$db:5432/postgres" "$image" >/dev/null
 for i in {1..45}; do docker exec "$app" node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1))" >/dev/null 2>&1 && break; sleep 1; done
 docker exec "$app" node bin/verifier-atelier-occasions.mjs
+docker exec "$app" node bin/verifier-noel-recit.mjs

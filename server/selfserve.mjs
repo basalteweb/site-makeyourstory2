@@ -60,7 +60,8 @@ export function pruneSelfserveDrafts(db) {
 
 async function renderDesign(slug, c, classic = false) {
   const captions=new Map([[c.photoUrl,c.photoCaption],[c.venuePhotoUrl,c.venueCaption]].filter(([url,caption])=>url&&caption));
-  if(c.photoPlacement==='chapitre'&&c.venuePlacement!=='chapitre'||c.venuePlacement==='ouverture'&&c.photoPlacement!=='ouverture'){
+  const winterPages=slug==='joyeuses-fetes'&&c.winterStoryEdition===true;
+  if(!winterPages&&(c.photoPlacement==='chapitre'&&c.venuePlacement!=='chapitre'||c.venuePlacement==='ouverture'&&c.photoPlacement!=='ouverture')){
     c={...c,photoUrl:c.venuePhotoUrl,venuePhotoUrl:c.photoUrl};
   }
   const renderer = Object.hasOwn(occasions,slug)?data=>renderOccasion(slug,data):slug === 'eternite'
@@ -82,16 +83,18 @@ const blankPreview = '<p>Ajoutez un titre pour voir apparaître votre création.
 async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl = null, inline = false, classic = false) {
   if(slug==='joyeuses-fetes'&&isPrivate)c={...c,decorHeading:c.decorHeading??'',festiveMoments:true,immersiveEdition:true};
   return c.title ? previewBody(await renderDesign(slug,{
-    ...c,edition2026:c.edition2026 ?? (slug!=='joyeuses-fetes'||!classic),photoUrl,venuePhotoUrl,cinemaOpen:inline
+    ...c,edition2026:c.edition2026 ?? (slug!=='joyeuses-fetes'||!classic),
+    winterStoryEdition:c.winterStoryEdition ?? (slug==='joyeuses-fetes'&&isPrivate&&!classic),
+    photoUrl,venuePhotoUrl,cinemaOpen:inline
   },classic),isPrivate) : blankPreview;
 }
 const editionSheets={
   eternite:'mariage',confettis:'fete','a-table':'fete','premiers-jours':'intime','billet-doux':'intime','joyeuses-fetes':'noel'
 };
 const editionStyles=slug=>['mys-edition','mys-edition-'+editionSheets[slug],'mys-edition-studio']
-  .map(sheet=>`<link rel="stylesheet" href="/assets/${sheet}.css?v=1">`).join('');
+  .map(sheet=>`<link rel="stylesheet" href="/assets/${sheet}.css?v=${sheet==='mys-edition-noel'?'2':'1'}">`).join('');
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css?v=collection-1">${slug?editionStyles(slug):''}<script defer src="/assets/mys-selfserve.js?v=collection-1"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css?v=collection-1">${slug?editionStyles(slug):''}<script defer src="/assets/mys-selfserve.js?v=recit-noel-2"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -288,7 +291,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const browser=req.user?browserDigest(req):anonymousBrowser(req,res);
     const [existing]=await recentOpenDrafts(db,req.user?.id||null,browser,slug);
     const classic=classicFor(req);
-    const card=await renderDesign(slug,{...t.sample,edition2026:slug!=='joyeuses-fetes'||!classic},classic);
+    const card=await renderDesign(slug,{...t.sample,edition2026:slug!=='joyeuses-fetes'||!classic,winterStoryEdition:slug==='joyeuses-fetes'&&!classic},classic);
     const edition=`<div class="mys-edition-studio">
       <div class="mys-edition-bar">
         <nav class="mys-edition-trail" aria-label="Fil d’Ariane">
@@ -430,8 +433,12 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const row=await one(db,`select ${slot} as picture from selfserve_drafts where id=$1 and revision=$2`,[d.id,d.revision]);
     assert(row?.picture,409,'Cette photo a changé. Réessayez.');
     const image=await sharp(row.picture).resize(768,768,{fit:'inside',withoutEnlargement:true}).jpeg({quality:78}).toBuffer();
+    const savedPlacement=slot==='photo'?d.contents.photoPlacement:d.contents.venuePlacement;
+    const assignedToMemory=d.template==='joyeuses-fetes'&&(savedPlacement==='chapitre'||req.body.placement==='chapitre');
     const context={occasion:d.template,slot,title:d.contents.title,message:d.contents.message,story:d.contents.story||d.contents.familyStory,detail:d.contents.decorStory,otherCaption:slot==='photo'?d.contents.venueCaption:d.contents.photoCaption};
-    res.json(await photoDirection(image,context));
+    if(assignedToMemory)context.selectedMemory=slot==='photo'?d.contents.familyStory:d.contents.decorStory;
+    const direction=await photoDirection(image,context);
+    res.json(assignedToMemory?{...direction,placement:'chapitre'}:direction);
   });
   router.post(`${route}/enregistrer`,async(req,_res,next)=>{
     await owned(db,req,req.params.id);
@@ -450,8 +457,9 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         if(memory)contents.occasionMemory=memory;
       }
       const removePhoto=checked(req.body.retirer_photo), removeVenue=checked(req.body.retirer_venue_photo);
-      if(photo||removePhoto){contents.photoCaption='';contents.photoPlacement='';}
-      if(venuePhoto||removeVenue){contents.venueCaption='';contents.venuePlacement='';}
+      const chapterSlots=d.template==='joyeuses-fetes'?[req.body.christmasPhotoChapter].flat():[];
+      if(photo||removePhoto){contents.photoCaption='';contents.photoPlacement=photo&&chapterSlots.includes('photo')?'chapitre':'';}
+      if(venuePhoto||removeVenue){contents.venueCaption='';contents.venuePlacement=venuePhoto&&chapterSlots.includes('venue_photo')?'chapitre':'';}
       await tx.query(`update selfserve_drafts set contents=$2,revision=revision+1,updated_at=now(),
         photo=case when $3::bytea is not null then $3::bytea when $4 then null else photo end,
         venue_photo=case when $5::bytea is not null then $5::bytea when $6 then null else venue_photo end where id=$1`,
@@ -465,8 +473,9 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   router.get(`${route}/apercu`,async(req,res)=>{
     const d=await claim(req,await owned(db,req,req.params.id));
     const t=info(d), path=pathTo(d.id), p=await getPurchase(d);
-    const c=d.paid_at&&p ? {...p.snapshot,fetesBook:p.snapshot?.fetesBook===true,birthdayBook:p.snapshot?.birthdayBook===true,edition2026:p.snapshot?.edition2026===true} : d.contents;
-    const classic = d.paid_at ? p?.snapshot?.designVersion!=='cinema' : classicFor(req);
+    const frozen=(d.paid_at||d.payment_status==='pending')&&p;
+    const c=frozen ? {...p.snapshot,fetesBook:p.snapshot?.fetesBook===true,birthdayBook:p.snapshot?.birthdayBook===true,edition2026:p.snapshot?.edition2026===true,winterStoryEdition:p.snapshot?.winterStoryEdition===true} : d.contents;
+    const classic = frozen ? p.snapshot?.designVersion!=='cinema' : classicFor(req);
     const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null,false,classic);
     let proceed='';
     if(!d.paid_at&&c.title) {
@@ -559,7 +568,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         terms_version,terms_accepted_at,checkout_key,publication_months) values($1,$2,$3,$4,$5,$6,$7,'checkout',$8,now(),$9,$10) returning *`,
         [customer.id,t.product,t.name,t.category,t.amount,email,d.contents.signature||email,config.termsVersion,randomUUID(),months]);
       const design = d.template==='joyeuses-fetes'
-        ? (classicFor(req)?{}:{designVersion:'cinema',fetesBook:true,decorHeading:d.contents.decorHeading??'',festiveMoments:true,immersiveEdition:true,edition2026:true})
+        ? (classicFor(req)?{}:{designVersion:'cinema',fetesBook:true,decorHeading:d.contents.decorHeading??'',festiveMoments:true,immersiveEdition:true,edition2026:true,winterStoryEdition:true})
         : {birthdayBook:true,edition2026:true};
       await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
         select $1,id,(contents - 'occasionMemory') || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);

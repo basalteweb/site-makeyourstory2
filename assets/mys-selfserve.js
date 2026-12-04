@@ -1,6 +1,7 @@
 'use strict';
 const weddingRevealObservers=new WeakMap();
 const form=document.querySelector('[data-mys-draft-form]');
+const chapterPhotoFiles=new WeakSet();
 let flushDraftChanges=async()=>true;
 if(form){
   const revision=form.elements.revision;
@@ -64,6 +65,7 @@ if(form){
     const payload=new FormData(form);
     const media=slots.map(slot=>{
       const file=slot.file?.files?.[0];
+      if(file&&chapterPhotoFiles.has(file))payload.append('christmasPhotoChapter',slot.name);
       const remove=removal(slot);
       const removed=Boolean(remove?.checked&&!remove.disabled&&!file);
       if(!file)payload.delete(slot.name);
@@ -85,6 +87,10 @@ if(form){
           // A later selection or removal must survive this older response.
           if(slot.epoch===epoch){
             if(file&&slot.file?.files?.[0]===file&&data[slot.flag]===true){
+              if(chapterPhotoFiles.has(file)){
+                const placement=form.elements.namedItem(slot.name==='photo'?'photoPlacement':'venuePlacement');
+                if(placement)placement.value='chapitre';
+              }
               slot.file.value='';
               form.dispatchEvent(new CustomEvent('mys-photo-saved',{detail:slot.name}));
             }
@@ -324,6 +330,7 @@ if(storyGuide&&form){
   const savedLines=[];
   const storageKey='mys:guide:v2:'+storyGuide.dataset.turnEndpoint;
   const noel=storyGuide.dataset.occasion==='joyeuses-fetes';
+  const compositionVersion=()=>noel?'recit-noel-2:'+form.elements.revision.value:form.elements.revision.value;
   const narrativeKeys=['title','message','story','familyHeading','familyStory','decorHeading','decorStory','elvesNote','santaNote','ending'];
   let busy=false,closed=false,needsDetail=false,pendingTurn=null;
   const fieldValue=key=>form.elements.namedItem(key)?.value.trim()||'';
@@ -341,7 +348,7 @@ if(storyGuide&&form){
     // Only this browser tab can resume its private dialogue. The card itself is saved on the server.
     try{sessionStorage.setItem(storageKey,JSON.stringify({
       revision:form.elements.revision.value, step:step.value, needsDetail, closed,resumePrompt,composedRevision,
-      photo:pendingPhoto?{slot:pendingPhoto.slot,question:pendingPhoto.question}:null,
+      photo:pendingPhoto?{slot:pendingPhoto.slot,question:pendingPhoto.question,explicit:pendingPhoto.explicit,replace:pendingPhoto.replace}:null,
       lines:savedLines.slice(-36),history:history.slice(-6),writes:[...guidedWrites],offers:[...offeredPhotos],manual:[...manualEdits]
     }));}catch{/* The card remains usable with browser storage disabled. */}
   }
@@ -408,15 +415,24 @@ if(storyGuide&&form){
     photoActions.replaceChildren();
     photoActions.hidden=true;
   }
+  function discardFailedPhoto(){
+    if(!pendingPhoto?.failed)return;
+    const input=form.elements.namedItem(pendingPhoto.slot);
+    if(input?.files.length){
+      input.value='';
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  }
   function offerPhoto(offer){
-    if(!offer||!['photo','venue_photo'].includes(offer.slot)||offeredPhotos.has(offer.slot))return;
+    if(!offer||!['photo','venue_photo'].includes(offer.slot)||offeredPhotos.has(offer.slot)&&!offer.explicit)return;
     if(pendingPhoto&&(pendingPhoto.failed||form.elements.namedItem(pendingPhoto.slot)?.files.length))return;
     const input=form.elements.namedItem(offer.slot);
-    if(!input||input.files.length||storyGuide.querySelector(`[data-mys-guide-photo-status="${offer.slot}"]`)?.textContent.trim())return;
+    if(!input||input.files.length||!offer.replace&&storyGuide.querySelector(`[data-mys-guide-photo-status="${offer.slot}"]`)?.textContent.trim())return;
     if(!offer.question?.trim())return;
     dismissPhoto();
+    offeredPhotos.delete(offer.slot);
     offeredPhotos.add(offer.slot);
-    pendingPhoto={slot:offer.slot,question:offer.question,failed:false};
+    pendingPhoto={slot:offer.slot,question:offer.question,explicit:offer.explicit===true,replace:offer.replace===true,failed:false};
     photoActions.hidden=false;
     const hint=document.createElement('p');
     hint.textContent=offer.question;
@@ -424,7 +440,7 @@ if(storyGuide&&form){
     for(const original of photoTools.querySelectorAll(`[data-mys-guide-photo="${offer.slot}"]`)){
       const button=document.createElement('button');
       button.type='button';button.className=original.className;button.textContent=original.textContent;
-      button.addEventListener('click',()=>original.click());
+      button.addEventListener('click',()=>pickPhoto(original,noel));
       photoActions.append(button);
     }
     const skip=document.createElement('button');
@@ -432,10 +448,12 @@ if(storyGuide&&form){
     skip.addEventListener('click',()=>{
       if(input.files.length){
         if(!pendingPhoto.failed){guideStatus.textContent='Enregistrement de la photo en cours.';return;}
-        input.value='';
-        input.dispatchEvent(new Event('change',{bubbles:true}));
+        discardFailedPhoto();
       }
       dismissPhoto();
+      const savedPhoto=storyGuide.querySelector(`[data-mys-guide-photo-status="${offer.slot}"]`)?.textContent.trim();
+      message('assistant',savedPhoto?'Votre photo actuelle reste en place.':'On garde ce passage en mots.');
+      guideStatus.textContent='';
       remember();
     });
     photoActions.append(skip);
@@ -449,6 +467,8 @@ if(storyGuide&&form){
   });
   form.addEventListener('mys-photo-saved',event=>{
     const second=event.detail==='venue_photo';
+    guideStatus.textContent='';
+    if(pendingPhoto?.slot===event.detail)pendingPhoto.replace=false;
     message('assistant',second?'J’ai bien reçu la photo du deuxième chapitre. Elle est enregistrée dans votre carte.':'J’ai bien reçu votre photo. Elle est enregistrée dans votre carte.');
     remember();
     const analysis=storyGuide.querySelector(`[data-mys-analyse="${event.detail}"]`);
@@ -476,7 +496,7 @@ if(storyGuide&&form){
         const previous=caption.value;
         guideStatus.textContent='Je cherche le détail de la photo qui accompagne votre histoire…';
         const response=await fetch(storyGuide.dataset.turnEndpoint.replace(/conversation$/,'direction-photo'),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},
-          body:JSON.stringify({slot,revision:Number(revision),consent:true})});
+          body:JSON.stringify({slot,revision:Number(revision),consent:true,...(noel&&placement.value==='chapitre'?{placement:'chapitre'}:{})})});
         if(!response.ok)throw new Error();
         const art=await response.json();
         if(form.elements.revision.value!==revision||caption.value!==previous||form.elements.namedItem(slot).files.length||form.elements.namedItem(slot==='photo'?'retirer_photo':'retirer_venue_photo')?.checked)throw new Error();
@@ -542,7 +562,7 @@ if(storyGuide&&form){
     composeLink.setAttribute('aria-busy','true');
     try{
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
-      if(composedRevision===form.elements.revision.value){
+      if(composedRevision===compositionVersion()){
         window.location.assign(composeLink.href);return;
       }
       const eligible=[...guidedWrites.entries()].filter(([key,value])=>fieldValue(key)===value)
@@ -584,7 +604,7 @@ if(storyGuide&&form){
         }
       }
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
-      composedRevision=form.elements.revision.value;
+      composedRevision=compositionVersion();
       remember();
       window.location.assign(composeLink.href);
     }catch{
@@ -639,6 +659,7 @@ if(storyGuide&&form){
   async function sendTurn(text,{skip=false,label=''}={}){
     if(busy||closed||!text.trim())return;
     if(skip&&promptBox.value.trim()){guideStatus.textContent='Vos mots sont encore dans le champ. Envoyez-les ou effacez-les avant de passer.';promptBox.focus();return;}
+    if(noel&&pendingPhoto?.failed&&/\b(?:sans (?:photo|image)|pas (?:de |d[’'])(?:photo|image)|pas (?:ajouter|mettre|envoyer) (?:de |d[’']|la |cette )(?:photo|image))s?\b/i.test(text))discardFailedPhoto();
     if(!skip&&!finish.hidden&&/^(?:c[’']est tout|c[’']est bon|j[’']ai fini|termin[ée]|voir ma carte)[.!\s]*$/i.test(text.trim())){
       message('user',text);promptBox.value='';complete();return;
     }
@@ -693,6 +714,7 @@ if(storyGuide&&form){
       history.push({role:'user',text,step:selected},{role:'assistant',text:data.reply,step:selected,needsDetail});
       selectStep(data.next==='review'&&!noel?'detail':data.next);
       if(!skip&&promptBox.value.trim()===text.trim())promptBox.value='';
+      if(data.photoAction==='dismiss')dismissPhoto();
       offerPhoto(data.photoOffer);
       if(ready&&!promptBox.value.trim()){
         resumePrompt=data.reply.endsWith('?')?data.reply:'';
@@ -723,10 +745,12 @@ if(storyGuide&&form){
   });
   storyGuide.querySelector('[data-mys-guide-skip]').addEventListener('click',()=>void sendTurn('Passer',{skip:true}));
   const mediaAccept=new Map();
-  for(const button of storyGuide.querySelectorAll('[data-mys-guide-photo]'))button.addEventListener('click',()=>{
+  for(const picker of photoTools.querySelectorAll('[data-mys-guide-photo]'))picker.addEventListener('click',()=>pickPhoto(picker,false));
+  function pickPhoto(button,chapter){
     const input=form.elements.namedItem(button.dataset.mysGuidePhoto);
     if(!input)return;
     if(!mediaAccept.has(input))mediaAccept.set(input,input.accept);
+    input.dataset.mysChapterPicker=chapter?'1':'';
     if(button.hasAttribute('data-mys-photo-camera')){
       input.accept='image/*';
       input.setAttribute('capture','environment');
@@ -735,7 +759,17 @@ if(storyGuide&&form){
       input.removeAttribute('capture');
     }
     input.click();
-  });
+  }
+  for(const name of ['photo','venue_photo']){
+    const input=form.elements.namedItem(name);
+    if(!input)continue;
+    input.addEventListener('click',event=>{if(event.isTrusted)delete input.dataset.mysChapterPicker;});
+    input.addEventListener('cancel',()=>{delete input.dataset.mysChapterPicker;});
+    input.addEventListener('change',()=>{
+      if(input.dataset.mysChapterPicker==='1'&&input.files[0])chapterPhotoFiles.add(input.files[0]);
+      delete input.dataset.mysChapterPicker;
+    });
+  }
 }
 if(form)for(const link of document.querySelectorAll('[data-mys-full-preview] a,[data-mys-open-full]')){
   link.addEventListener('click',event=>{

@@ -100,9 +100,10 @@ test('un souvenir concret survit à une sortie passe-partout et aux consignes re
  const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test-model'};
  const message='On a fait un tour de grande roue avec ma sœur.';
  const fetchImpl=async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{decorStory:'Le sapin, sans autre détail.',decorHeading:'La maison s’illumine'}})}]}]})});
- const a=await storyTurn(storyTurnInput({step:'decor',message},{}),{env,fetchImpl});
- assert.deepEqual(a.patch,{decorStory:message});
- assert.equal(a.next,'letters');
+ const data=storyTurnInput({step:'decor',message},{});
+ await assert.rejects(storyTurn(data,{env,fetchImpl}),{status:503});
+ assert.equal(data.message,message);
+ assert.deepEqual(data.current,{});
 });
 test('choisir pour mes amis précise le destinataire, pas le contenu du message',async()=>{
  const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test-model'};
@@ -121,7 +122,7 @@ test('choisir pour mes amis précise le destinataire, pas le contenu du message'
  assert.equal(skip.next,'decor');
  const details=await storyTurn(storyTurnInput({step:'family',message:'On a raté le dernier métro tous ensemble.'},answer.patch),{env,fetchImpl:async(_url,options)=>{
    assert.equal(JSON.parse(JSON.parse(options.body).input).current.audience,'mes amis');
-   return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{message:'À tous mes amis, vivement nos prochaines soirées ensemble !',familyStory:'On a raté le dernier métro tous ensemble.'}})}]}]})};
+   return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{message:'À tous mes amis, vivement nos prochaines soirées ensemble !',familyStory:'Le dernier métro est parti sans nous. En y repensant, c’est le « nous » que je garde.'}})}]}]})};
  }});
  assert.match(details.patch.message,/amis/);
  assert.match(details.patch.familyStory,/dernier métro/);
@@ -137,14 +138,14 @@ test('avant Noël, un plan ne devient pas un souvenir ; un vrai souvenir reste r
    assert.match(JSON.parse(options.body).instructions,/un fait déjà vécu reste au passé seulement si le client l’indique/);
    return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{familyStory:story,familyHeading:'Le dessert de Mamie'}})}]}]})};
  };
- const wrong=await storyTurn(storyTurnInput({step:'family',message:plan},{}),{env,fetchImpl:fetchWith('On a partagé le dessert de Mamie au réveillon.')});
- assert.deepEqual(wrong.patch,{familyStory:plan});
+ await assert.rejects(storyTurn(storyTurnInput({step:'family',message:plan},{}),{env,fetchImpl:fetchWith('On a partagé le dessert de Mamie au réveillon.')}),{status:503});
  const better='Au réveillon, on gardera une petite place pour le dessert de Mamie. Vivement qu’on se passe les parts !';
  const right=await storyTurn(storyTurnInput({step:'family',message:plan},{}),{env,fetchImpl:fetchWith(better)});
  assert.equal(right.patch.familyStory,better);
  const memory='On a partagé le dessert de Mamie l’an dernier.';
- const after=await storyTurn(storyTurnInput({step:'family',message:memory},{}),{env,fetchImpl:fetchWith(memory)});
- assert.equal(after.patch.familyStory,memory);
+ const afterCopy='L’an dernier, le dessert était de Mamie. Et c’est ensemble qu’on l’a partagé.';
+ const after=await storyTurn(storyTurnInput({step:'family',message:memory},{}),{env,fetchImpl:fetchWith(afterCopy)});
+ assert.equal(after.patch.familyStory,afterCopy);
 });
 test('le mot des lutins vise les lecteurs, pas les enfants de l’auteur',async()=>{
  const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test-model'};
@@ -209,7 +210,7 @@ test('le guide pose une question liée aux mots du client et limite la relance �
   assert.equal(repeated.patch.familyStory,undefined);
   const personal='Voulez-vous ajouter un mot sur votre vieille radio ?';
   const concrete=await ask({step:'family',message:'On gardera notre vieille radio.',history},
-    {reply:personal,next:'decor',patch:{familyStory:'On gardera notre vieille radio.'}});
+    {reply:personal,next:'decor',patch:{familyStory:'Notre vieille radio, on la garde pour Noël.'}});
   assert.ok(concrete.reply.includes(personal));
   assert.equal(concrete.next,'decor');
 });
@@ -236,7 +237,7 @@ test('une scène du sapin reste rédigée pendant la question facultative sur le
     return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify(proposal)}]}]})};
   }});
   const message='Nous avons fait le sapin avec nos enfants Liam, six ans, et Charlie, un an.';
-  const safe='Cette année, nos deux petits lutins s’appellent Liam et Charlie. Faire le sapin avec eux, c’était déjà un peu Noël.';
+  const safe='Cette année, nos deux petits lutins s’appellent Liam et Charlie. Un an pour Charlie, six ans pour Liam. Avec eux, faire le sapin était déjà un peu Noël.';
   const dubious='C’est le premier Noël de Charlie.';
   const first=await ask({step:'family',message},{audience:'mes amis'},
     {patch:{familyStory:safe,familyHeading:'Nos deux lutins'},reply:'Est-ce le premier Noël de Charlie ?',next:'family'});
@@ -246,8 +247,8 @@ test('une scène du sapin reste rédigée pendant la question facultative sur le
     {patch:{familyStory:dubious},reply:'Puis-je préciser son premier Noël ?',next:'family'});
   assert.equal(no.next,'decor');assert.equal(no.patch.familyStory,undefined);
   const yes=await ask({step:'family',message:'Oui, tout à fait.',history},first.patch,
-    {patch:{familyStory:dubious},next:'decor'});
-  assert.equal(yes.patch.familyStory,dubious);
+    {patch:{familyStory:safe+' '+dubious},next:'decor'});
+  assert.equal(yes.patch.familyStory,safe+' '+dubious);
   const final=await ask({step:'finale',message:'Composer la carte',eligible:['familyStory'],history},first.patch,
     {patch:{familyStory:dubious}});
   assert.equal(final.patch.familyStory,undefined);
@@ -291,4 +292,110 @@ test('pour des adultes la scène se termine avec une photo pertinente plutôt qu
  }
  const requested=await storyTurn(storyTurnInput({step:'decor',message:'Quelle photo voulez-vous ?'},patch,{photo:true}),{env,fetchImpl:async()=>assert.fail('La question sur la photo ne doit pas devenir un souvenir')});
  assert.equal(requested.photoOffer.slot,'venue_photo');assert.match(requested.photoOffer.question,/sapin/);assert.deepEqual(requested.patch,{});
+});
+
+const treeNote='Cette année, nous avons fait le sapin en famille avec nos deux fils : le premier a 6 ans et le dernier 1 an.';
+const treeOpening='On vous envoie un petit bout de notre Noël. À vous qui ouvrez ces pages, nous aimerions pouvoir tendre la main.';
+const treeChapter='Six ans pour l’un, un an pour l’autre. Le même sapin pour nos deux garçons, mais deux façons de le regarder. Cette année, quand on pensera à Noël, on le reverra à leurs deux hauteurs.';
+const otherScene='Sur la place, notre grand-mère reconnaît le carillon dès la première note.';
+function christmasModel(proposals,inspect=()=>{}){
+  let calls=0;
+  return {get calls(){return calls;},env:{MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test'},fetchImpl:async(_url,req)=>{
+    const body=JSON.parse(req.body);
+    inspect(JSON.parse(body.input),calls);
+    const payload=proposals[Math.min(calls++,proposals.length-1)];
+    return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify(payload)}]}]})};
+  }};
+}
+test('une phrase brute noyée dans l’ouverture ne devient pas également le chapitre du sapin',async()=>{
+  for(const step of ['opening','family']){
+    const bad={next:'family',reply:'Quelle décoration compte pour vous ?',patch:{
+      message:'À vous qui ouvrez ces pages. '+treeNote+' Rien de plus, et pourtant tout est là.',familyStory:treeNote
+    }};
+    const good={next:'decor',reply:'Y a-t-il un autre moment que vous aimeriez raconter ?',patch:{message:treeOpening,familyStory:treeChapter,familyHeading:'À deux hauteurs'}};
+    const options=christmasModel([bad,good],(input,attempt)=>{
+      if(attempt){assert.match(input.pointsAReprendre.join(' '),/brief/);assert.match(input.pointsAReprendre.join(' '),/répète/);}
+    });
+    const data=storyTurnInput({step,message:treeNote},{decorStory:otherScene});
+    const result=await storyTurn(data,options);
+    assert.equal(options.calls,2);
+    assert.equal(result.patch.message,treeOpening);
+    assert.equal(result.patch.familyStory,treeChapter);
+    assert.equal(result.patch.decorStory,undefined);
+    assert.doesNotMatch(Object.values(result.patch).join(' '),/cette année, nous avons fait le sapin|premier Noël|Liam|Charlie/i);
+  }
+});
+test('la relecture sans historique garde les deux âges, le second souvenir et les champs protégés',async()=>{
+  const rich='Les amis, nous pensons à vous au moment de vous écrire.';
+  const current={message:rich,familyStory:treeNote,decorStory:otherScene,signature:'Les parents'};
+  const raw={step:'finale',message:'Proposez une nouvelle rédaction complète',eligible:['familyStory','familyHeading']};
+  const proposed=[
+    {patch:{familyStory:'Le sapin était à la mesure de nos deux garçons.',familyHeading:'À deux hauteurs'}},
+    {patch:{familyStory:treeChapter,familyHeading:'À deux hauteurs',message:'Changement interdit',decorStory:'Changement interdit'}}
+  ];
+  const options=christmasModel(proposed,(input,attempt)=>{if(attempt)assert.match(input.pointsAReprendre.join(' '),/âges/);});
+  const result=await storyTurn(storyTurnInput(raw,current),options);
+  assert.equal(options.calls,2);assert.equal(result.patch.familyStory,treeChapter);
+  assert.equal(result.patch.familyHeading,'À deux hauteurs');
+  assert.equal(result.patch.message,undefined);assert.equal(result.patch.decorStory,undefined);assert.equal(result.patch.signature,undefined);
+});
+test('la finale répare les anciens doublons, même si le modèle laisse le chapitre intact au premier essai',async()=>{
+  const current={message:'Mes amis ! '+treeNote,familyStory:treeNote,decorStory:otherScene};
+  const raw={step:'finale',message:'Composer la carte',eligible:['message','familyStory','ending']};
+  const good={patch:{message:treeOpening,familyStory:treeChapter,ending:'De nous tous, un très joyeux Noël à vous.'}};
+  const options=christmasModel([{patch:{ending:'De nous tous, joyeux Noël !'}},good]);
+  const final=await storyTurn(storyTurnInput(raw,current),options);
+  assert.equal(options.calls,2);assert.equal(final.patch.message,treeOpening);assert.equal(final.patch.familyStory,treeChapter);
+  assert.equal(final.patch.decorStory,undefined);
+});
+test('deux essais qui recopient, inventent des prénoms ou attribuent un geste inédit ne publient pas une composition de Noël',async()=>{
+  const current={message:treeNote,familyStory:treeNote};
+  for(const invalid of [
+    treeNote,'Nos deux enfants s’appellent René et Ambre. Six ans et un an, réunis pour le sapin.',
+    'Six ans pour le grand, un an pour le petit. L’aîné a accroché la première boule.',
+    'Six ans pour le grand, un an pour le petit. Une carte comme une page qu’on relit du bout des doigts.'
+  ]){
+    const options=christmasModel([{patch:{message:treeOpening,familyStory:invalid}}]);
+    const raw={step:'finale',message:'Proposez une nouvelle rédaction complète',eligible:['message','familyStory']};
+    await assert.rejects(storyTurn(storyTurnInput(raw,current),options),{status:503});
+    assert.equal(options.calls,2);assert.equal(current.familyStory,treeNote);
+  }
+});
+
+test('les âges sont conservés dès la première écriture et la finale récupère ceux du dialogue',async()=>{
+  for(const step of ['opening','family','finale']){
+    const lost={patch:{message:treeOpening,familyStory:'Notre Noël tient entre deux regards posés sur le sapin.'}};
+    const correct={patch:{message:treeOpening,familyStory:treeChapter}};
+    const options=christmasModel([lost,correct],(input,attempt)=>{if(attempt)assert.match(input.pointsAReprendre.join(' '),/âges/);});
+    const raw=step==='finale'?{step,message:'Composer la carte',eligible:['familyStory'],history:[{role:'user',text:treeNote}]}:{step,message:treeNote};
+    const current=step==='finale'?{familyStory:lost.patch.familyStory}:{};
+    const result=await storyTurn(storyTurnInput(raw,current),options);
+    assert.equal(options.calls,2);assert.equal(result.patch.familyStory,treeChapter);
+  }
+});
+test('un âge corrigé remplace le précédent, les autres enfants gardent le leur, y compris à la finale',async()=>{
+  const past={familyStory:treeChapter};
+  const source='Petite correction : le plus jeune a deux ans maintenant.';
+  const corrected='Six ans pour le grand, deux ans pour le petit. Ensemble devant notre sapin, ils nous donnent une bien jolie idée de Noël.';
+  for(const step of ['family','finale']){
+    const raw=step==='family'?{step,message:source,history:[{role:'user',text:treeNote}]}:
+      {step,message:'Composer la carte',eligible:['familyStory'],history:[{role:'user',text:treeNote},{role:'user',text:source}]};
+    const options=christmasModel([{patch:{familyStory:treeChapter}},{patch:{familyStory:corrected}}]);
+    const result=await storyTurn(storyTurnInput(raw,past),options);
+    assert.equal(options.calls,2);assert.equal(result.patch.familyStory,corrected);
+  }
+});
+test('demander de retirer les âges autorise une rédaction sans eux',async()=>{
+  const without='Pour nos deux garçons, le sapin est une forêt en miniature. C’est autour de cet arbre que commence notre Noël.';
+  const options=christmasModel([{patch:{familyStory:treeChapter}},{patch:{familyStory:without}}]);
+  const result=await storyTurn(storyTurnInput({step:'family',message:'Finalement, ne mentionnez pas leurs âges.',history:[{role:'user',text:treeNote}]},{familyStory:treeChapter}),options);
+  assert.equal(options.calls,2);assert.equal(result.patch.familyStory,without);
+});
+test('une nouvelle précision nominative remplace l’âge de cet enfant uniquement',async()=>{
+  const past={familyStory:'Nos enfants autour du sapin. Lucie a six ans, Oscar a un an.'};
+  const text='Oscar a deux ans.';
+  const corrected='Notre sapin a deux tailles cette année. Six ans pour Lucie, deux ans pour Oscar.';
+  const options=christmasModel([{patch:{familyStory:corrected}}]);
+  const result=await storyTurn(storyTurnInput({step:'family',message:text},past),options);
+  assert.equal(options.calls,1);assert.equal(result.patch.familyStory,corrected);
 });

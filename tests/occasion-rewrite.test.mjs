@@ -24,6 +24,14 @@ test('le courrier de Noël et les chapitres absents restent hors proposition',as
   assert.deepEqual(await proposeDraftRewrite('joyeuses-fetes',state,withPatch(proposal)),{familyStory:proposal.familyStory});
 });
 
+test('une nouvelle rédaction de Noël peut titrer le souvenir déjà présent dans un ancien brouillon',async()=>{
+  const state={title:'Sapin en famille',message:'Nous vous souhaitons un très joyeux Noël.',familyStory:'Nous avons confectionné un sapin en carton avec nos garçons.'};
+  const draft={...state};
+  const proposal={familyHeading:'Un sapin en carton',familyStory:'Notre sapin est en carton cette année. Et ce sont nos garçons qui nous ont aidés à le fabriquer.'};
+  assert.deepEqual(await proposeDraftRewrite('joyeuses-fetes',state,withPatch(proposal)),proposal);
+  assert.deepEqual(state,draft);
+});
+
 test('les détails enfouis dans le récit restent présents même si la forme de la date ou de l’heure change',async()=>{
   const state={message:'Rendez-vous chez Antoine, le 13 décembre 2027 à 17h30.'};
   const intact='On vous attend chez Antoine le 13/12/2027 à 17 h 30.';

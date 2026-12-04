@@ -1,5 +1,5 @@
 import {occasionTemplates} from './occasion-designs.mjs';
-export const collectionCover=slug=>`/assets/mys-edition-mini-${slug}.webp`;
+export const collectionCover=slug=>`/assets/mys-edition-mini-${slug}.webp${slug==='joyeuses-fetes'?'?v=recit-2':''}`;
 export const templates = Object.freeze({
   ...occasionTemplates,
   eternite: { name:'Éternité', product:'mariage', amount:990, category:'mariage', image:'/assets/mys-mariage-decor.webp',css:'/assets/mys-eternite.css?v=albums-illustrations-5',
