@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import sharp from 'sharp';
 import Stripe from 'stripe';
 import { createApp } from '../server/app.mjs';
-import { configFrom } from '../server/common.mjs';
+import { configFrom, mac } from '../server/common.mjs';
 import { one } from '../server/db.mjs';
 import { notificationContent } from '../server/mail.mjs';
 
@@ -68,6 +68,32 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   const draft=d.headers.get('location');
   await expectStatus(await anon(draft),404);
   assert.equal((await one(db,'select count(*)::int as count from orders')).count,0);
+
+  // Opening one card repeatedly never spends the network allowance or leaks its link.
+  const scope=key=>mac(config.secret,key+':127.0.0.1');
+  const burst=scope('selfserve_create_burst');
+  const day=scope('selfserve_create_daily');
+  const legacy=scope('selfserve_create');
+  await db.query("insert into rate_limits(bucket,hits,expires_at) values($1,13,now()+interval '24 hours')",[legacy]);
+  await db.query("update rate_limits set hits=12 where bucket=$1",[burst]);
+  const model=await (await expectStatus(await alice('/creer/modeles/eternite'),200)).text();
+  assert.ok(model.includes(`href="${draft}">Reprendre ma carte`));
+  assert.match(model,/Créer une nouvelle carte/);
+  const otherModel=await (await expectStatus(await anon('/creer/modeles/eternite'),200)).text();
+  assert.doesNotMatch(otherModel,/Reprendre ma carte/);
+  const repeat=await expectStatus(await alice('/creer/brouillons',{modele:'eternite'}),303);
+  assert.equal(repeat.headers.get('location'),draft);
+  const blocked=await expectStatus(await alice('/creer/brouillons',{modele:'eternite',nouvelle:'1'}),429);
+  assert.match(await blocked.text(),/limite de nouvelles cartes/);
+  await expectStatus(await anon('/creer/brouillons',{modele:'eternite'}),429);
+  assert.equal((await one(db,'select hits from rate_limits where bucket=$1',[burst])).hits,12);
+  assert.equal((await one(db,'select hits from rate_limits where bucket=$1',[day])).hits,1);
+  assert.equal((await one(db,'select count(*)::int as count from selfserve_drafts')).count,1);
+  await db.query("update rate_limits set expires_at=now()-interval '1 second' where bucket=$1",[burst]);
+  const fresh=(await expectStatus(await alice('/creer/brouillons',{modele:'eternite',nouvelle:'1'}),303)).headers.get('location');
+  assert.notEqual(fresh,draft);
+  assert.equal((await one(db,'select hits from rate_limits where bucket=$1',[day])).hits,2);
+  assert.equal((await one(db,'select hits from rate_limits where bucket=$1',[legacy])).hits,13);
 
   const upload=new FormData();
   upload.set('revision','0');upload.set('title','Alice & Bob');upload.set('message','Venez célébrer avec nous.');

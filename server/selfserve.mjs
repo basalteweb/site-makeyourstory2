@@ -215,6 +215,15 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     setGuestCookie(res,id,key);
     res.redirect(303,pathTo(id));
   });
+  const draftOwnerClause = '(owner_id=$1::uuid or (owner_id is null and browser_digest=$2))';
+  const recentOpenDrafts = (tx, owner, browser, slug = null) => many(tx,
+    `select distinct on (template) id,template from selfserve_drafts
+      where ${draftOwnerClause} and current_order_id is null
+      and updated_at>now()-interval '30 days' and ($3::text is null or template=$3)
+      order by template,updated_at desc,id desc`,[owner,browser,slug]);
+  const draftActions = (slug,existing) => existing
+    ? btn('Reprendre ma carte',pathTo(existing.id))+post('/creer/brouillons',hidden('modele',slug)+hidden('nouvelle','1')+submit('Créer une nouvelle carte',true))
+    : post('/creer/brouillons',hidden('modele',slug)+submit('Personnaliser gratuitement'));
   router.get('/creer/',async(req,res)=>{
     if(config.selfserveEnabled&&req.query.evenement==='voeux')return res.redirect(302,'/creer/modeles/joyeuses-fetes');
     const mine=await many(db,`select id,template,contents,updated_at from selfserve_drafts
@@ -223,8 +232,10 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const events={mariage:{label:'Mariage',desc:'Une invitation à dérouler. Modèle Éternité.'},voeux:{label:'Joyeuses fêtes',desc:'Une carte de vœux numérique à partager.'}};
     const selected=typeof req.query.evenement==='string'&&Object.hasOwn(events,req.query.evenement)?req.query.evenement:null;
     const cases=Object.entries(events).map(([id,item])=>panel(item.label,`<p>${e(item.desc)}</p>${btn('Choisir '+item.label,id==='voeux'?'/creer/modeles/joyeuses-fetes':`/creer/?evenement=${id}`,true)}`)).join('');
+    const browser=selected&&config.selfserveEnabled&&!req.user?anonymousBrowser(req,res):browserDigest(req);
+    const open=selected?await recentOpenDrafts(db,req.user?.id||null,browser):[];
     const cards=Object.entries(templates).filter(([,t])=>t.category===selected).map(([slug,t])=>panel(t.name,`<p>${t.category==='mariage'?'Faire-part de mariage':'Carte de vœux de fin d’année'} · ${e(euro(t.amount))} TTC à la publication.</p>
-      <div class="button-row">${btn('Voir la démonstration',`/creer/modeles/${slug}`,true)}${post('/creer/brouillons',hidden('modele',slug)+submit('Personnaliser gratuitement'))}</div>`)).join('');
+      <div class="button-row">${btn('Voir la démonstration',`/creer/modeles/${slug}`,true)}${draftActions(slug,open.find(d=>d.template===slug))}</div>`)).join('');
     const catalog=selected?`<p>${btn('Choisir un autre événement','/creer/',true)}</p><h2>${e(events[selected].label)}</h2>${cards}`:cases;
     const drafts=mine.length?`<details class="mys-studio-sections mys-saved-drafts"><summary>Reprendre une création (${mine.length})</summary><ul class="px-list">${mine.map(d=>{
       const when=new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Paris'}).format(new Date(d.updated_at));
@@ -236,24 +247,39 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   });
   router.get('/creer/modeles/:slug',async(req,res)=>{
     assert(config.selfserveEnabled,404,'Le studio autonome n’est pas encore ouvert.');
-    const t=productOf(req.params.slug);
-    showPrivate(res,t.name, (await renderDesign(req.params.slug,t.sample,classicFor(req)))+panel('Personnalisez ce modèle',
-      `<p>${e(euro(t.amount))} TTC uniquement au moment de publier.</p>${post('/creer/brouillons',hidden('modele',req.params.slug)+submit('Personnaliser gratuitement'))}`),req.user,req.params.slug);
+    const slug=req.params.slug;
+    const t=productOf(slug);
+    const browser=req.user?browserDigest(req):anonymousBrowser(req,res);
+    const [existing]=await recentOpenDrafts(db,req.user?.id||null,browser,slug);
+    showPrivate(res,t.name, (await renderDesign(slug,t.sample,classicFor(req)))+panel('Personnalisez ce modèle',
+      `<p>${e(euro(t.amount))} TTC uniquement au moment de publier.</p><div class="button-row">${draftActions(slug,existing)}</div>`),req.user,slug);
   });
   router.post('/creer/brouillons',async(req,res)=>{
     assert(config.selfserveEnabled,404,'Le studio autonome n’est pas encore ouvert.');
-    const t=productOf(req.body.modele);
-    await limited(db,req,config,'selfserve_create',12,86400);
-    const browser=req.user?null:anonymousBrowser(req,res);
+    const slug=req.body.modele;
+    const t=productOf(slug);
+    const owner=req.user?.id||null;
+    const browser=owner?browserDigest(req):anonymousBrowser(req,res);
     const d=await db.transaction(async(tx)=>{
-      // Serializes the quota for this one owner/browser, not for the whole catalogue.
-      const k=Buffer.from(digest(req.user?.id||browser),'hex').readInt32BE(0);
+      // Reusing an owned draft never consumes a creation allowance.
+      const k=Buffer.from(digest(owner||browser),'hex').readInt32BE(0);
       await tx.query('select pg_advisory_xact_lock($1::bigint)',[k]);
+      if(req.body.nouvelle!=='1') {
+        const [existing]=await recentOpenDrafts(tx,owner,browser,slug);
+        if(existing)return existing;
+      }
       const { count }=await one(tx,`select count(*)::int as count from selfserve_drafts
-        where current_order_id is null and (owner_id=$1::uuid or (owner_id is null and browser_digest=$2))`,[req.user?.id || null,browser]);
-      assert(count<8,409,'Vous avez atteint la limite de huit brouillons actifs.');
+        where current_order_id is null and ${draftOwnerClause}`,[owner,browser]);
+      assert(count<8,409,'Vous avez atteint la limite de huit brouillons actifs. Vous pouvez reprendre une carte existante.');
+      try {
+        await limited(tx,req,config,'selfserve_create_burst',12,900);
+        await limited(tx,req,config,'selfserve_create_daily',48,86400);
+      } catch(error) {
+        if(error.status!==429)throw error;
+        assert(false,429,'Ce réseau a atteint sa limite de nouvelles cartes. Vous pouvez reprendre une carte déjà commencée depuis la page du modèle.');
+      }
       return one(tx,'insert into selfserve_drafts(owner_id,browser_digest,template,contents) values($1,$2,$3,$4) returning id',
-        [req.user?.id || null,browser,req.body.modele,t.category==='mariage'?{}:{title:'Joyeuses fêtes'}]);
+        [owner,browser,slug,t.category==='mariage'?{}:{title:'Joyeuses fêtes'}]);
     });
     res.redirect(303,pathTo(d.id));
   });
