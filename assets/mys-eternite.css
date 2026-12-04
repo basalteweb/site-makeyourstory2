@@ -111,3 +111,5 @@
  @keyframes mys-eternite-flap{from{transform:rotateX(0)}to{transform:rotateX(-72deg) translateY(-45%);opacity:0}}
  @keyframes mys-eternite-flap-bottom{to{transform:translateY(103%);opacity:0}}
 }
+.mys-eternite__venue-photo{margin:0 auto 1.7rem;width:min(100%,40rem);overflow:hidden;background:#eaddc7;border-radius:.4rem}
+.mys-eternite__venue-photo img{display:block;width:100%;height:auto;max-height:22rem;object-fit:cover;object-position:center}

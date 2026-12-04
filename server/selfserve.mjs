@@ -10,14 +10,14 @@ import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, po
 const templates = Object.freeze({
   eternite: { name:'Éternité', product:'mariage', amount:1490, category:'mariage', css:'/assets/mys-eternite.css',
     sample:{ title:'Camille & Julien', message:'Nous serions heureux de vous retrouver pour célébrer notre mariage, entourés de ceux qui comptent le plus pour nous.',
-      signature:'Camille et Julien', date:'2027-06-26', location:'Domaine des Tilleuls', photoUrl:'/images/demo-mariage-01.webp',
+      signature:'Camille et Julien', date:'2027-06-26', location:'Domaine des Tilleuls', photoUrl:'/images/demo-mariage-01.webp', venuePhotoUrl:'/images/demo-mariage-02.webp',
       story:'Tout a commencé par un café qui devait durer dix minutes. Il y a eu des voyages, des matins ordinaires devenus précieux, et un jour cette évidence : nous voulions écrire la suite ensemble.',
       program:'15 h 30 · La cérémonie — Un premier oui sous les tilleuls.\n17 h 00 · Le cocktail — Un verre dans le jardin, le temps de se retrouver.\n20 h 00 · Le dîner — À table, à la lumière des bougies.\n22 h 30 · La fête — On compte sur vous pour ouvrir la piste.',
       address:'Durtol, Puy-de-Dôme, France', details:'Prévoyez une petite veste pour la soirée dans le jardin. Un parking est prévu à l’entrée du domaine.' } },
   'joyeuses-fetes': { name:'Joyeuses fêtes', product:'anniversaire', amount:990, category:'voeux', css:'/assets/mys-fetes.css',
     sample:{ title:'Joyeuses fêtes', message:'Que cette fin d’année soit pleine de douceur, de lumière et de beaux moments ensemble.', signature:'La famille Martin' } }
 });
-const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:10,fieldSize:4000} }).single('photo');
+const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:2,fields:16,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
 async function cleanPhoto(file) {
   if(!file) return null;
   let converted;
@@ -60,8 +60,8 @@ const previewBody = (markup, isPrivate) => isPrivate
   ? `<div class="mys-private-render"><div class="mys-private-render__body">${markup}</div><span class="mys-preview-imprint" aria-hidden="true"></span></div>`
   : markup;
 const blankPreview = '<p>Ajoutez un titre pour voir apparaître votre création.</p>';
-async function renderPreview(slug, c, photoUrl, isPrivate = true) {
-  return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl}),isPrivate) : blankPreview;
+async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl = null) {
+  return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl}),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
   `<link rel="stylesheet" href="/assets/mys-selfserve.css">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js"></script></head>`);
@@ -77,7 +77,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     return digest(fresh);
   };
   function owned(tx,req,id,lock=false) {
-    return one(tx,`select d.id,d.owner_id,d.browser_digest,d.claim_email,d.template,d.contents,d.revision,d.photo is not null as has_photo,d.current_order_id,
+    return one(tx,`select d.id,d.owner_id,d.browser_digest,d.claim_email,d.template,d.contents,d.revision,d.photo is not null as has_photo,d.venue_photo is not null as has_venue_photo,d.current_order_id,
       o.payment_status,o.paid_at from selfserve_drafts d left join orders o on o.id=d.current_order_id
       where d.id=$1 and (
       (d.owner_id is not null and d.owner_id=$2::uuid) or (d.owner_id is null and d.browser_digest=$3))
@@ -101,7 +101,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     return assert(validToken(raw) && raw,404,'Création indisponible.');
   }
   async function livePurchase(raw) {
-    const p=await one(db,`select p.template,p.snapshot,p.photo is not null as has_photo,p.public_key from selfserve_purchases p
+    const p=await one(db,`select p.template,p.snapshot,p.photo is not null as has_photo,p.venue_photo is not null as has_venue_photo,p.public_key from selfserve_purchases p
       join orders o on o.id=p.order_id where p.public_key=$1 and p.expires_at>now() and o.payment_status in ('paid','partial_refund')
       and o.paid_at is not null`,[verifyPublicKey(raw)]);
     return assert(p,404,'Création indisponible.');
@@ -119,8 +119,12 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const mine=await many(db,`select id,template,contents from selfserve_drafts
       where owner_id=$1::uuid or (owner_id is null and browser_digest=$2 and updated_at>now()-interval '30 days')
       order by updated_at desc limit 12`,[req.user?.id || null,browserDigest(req)]);
-    const catalog=Object.entries(templates).map(([slug,t])=>panel(t.name,`<p>${t.category==='mariage'?'Faire-part de mariage':'Carte de vœux de fin d’année'} · ${e(euro(t.amount))} TTC à la publication.</p>
+    const events={mariage:{label:'Mariage',desc:'Une invitation à dérouler. Modèle Éternité.'},voeux:{label:'Joyeuses fêtes',desc:'Une carte de vœux numérique à partager.'}};
+    const selected=typeof req.query.evenement==='string'&&Object.hasOwn(events,req.query.evenement)?req.query.evenement:null;
+    const cases=Object.entries(events).map(([id,item])=>panel(item.label,`<p>${e(item.desc)}</p>${btn('Choisir '+item.label,`/creer/?evenement=${id}`,true)}`)).join('');
+    const cards=Object.entries(templates).filter(([,t])=>t.category===selected).map(([slug,t])=>panel(t.name,`<p>${t.category==='mariage'?'Faire-part de mariage':'Carte de vœux de fin d’année'} · ${e(euro(t.amount))} TTC à la publication.</p>
       <div class="button-row">${btn('Voir la démonstration',`/creer/modeles/${slug}`,true)}${post('/creer/brouillons',hidden('modele',slug)+submit('Personnaliser gratuitement'))}</div>`)).join('');
+    const catalog=selected?`<p>${btn('Choisir un autre événement','/creer/',true)}</p><h2>${e(events[selected].label)}</h2>${cards}`:cases;
     const drafts=mine.length?panel('Reprendre une création',`<ul class="px-list">${mine.map(d=>`<li>${btn(d.contents.title||info(d).name,pathTo(d.id),true)}</li>`).join('')}</ul>`):'';
     assert(config.selfserveEnabled||mine.length,404,'Le studio autonome n’est pas encore ouvert.');
     showPrivate(res,config.selfserveEnabled?'Créez gratuitement, publiez quand vous êtes prêt':'Reprenez une création',
@@ -178,8 +182,10 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +field('Signature (facultative)','signature',c.signature,'text','maxlength="72"')
       +field('Date (facultative)','date',c.date,'date')
       +field('Lieu (facultatif)','location',c.location,'text','maxlength="110"')
-      +`<label class="px-field"><span>Photo (facultative, 5 Mo maximum)</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>`
+      +`<label class="px-field"><span>${t.category==='mariage'?'Vous deux ❤️':'Une photo de votre choix'} (facultative)</span><small>${t.category==='mariage'?'Préférez un portrait de vous deux avec les visages près du centre.': 'Une photo bien éclairée, avec le sujet près du centre.'} 5 Mo maximum.</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>`
       +(d.has_photo?check('Retirer la photo actuelle','retirer_photo'):'')
+      +(t.category==='mariage'?'<label class="px-field"><span>Le lieu de la cérémonie (facultatif)</span><small>Église, mairie ou domaine : une photo horizontale avec le lieu bien visible. 5 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp"></label>'
+        +(d.has_venue_photo?check('Retirer la photo du lieu','retirer_venue_photo'):''):'')
       +(t.category==='mariage'?'<details class="mys-studio-sections" open><summary>Chapitres de votre invitation (facultatifs)</summary>'
         +'<p>Ajoutez les chapitres utiles à vos invités. Les rubriques laissées vides n’apparaîtront pas.</p>'
         +area('Notre histoire','story',c.story,'maxlength="1600" spellcheck="true" rows="5"')
@@ -196,7 +202,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       ${locked&&!paymentWaiting?post(`${path}/annuler`,submit('Annuler cette tentative',true)):''}`);
     const draftPhoto=d.has_photo?`${path}/photo.webp`:null;
     const side=locked?'':`<aside class="mys-studio-side" aria-label="Aperçu de votre création"><h2>Aperçu privé</h2><p>Le filigrane disparaît à la publication.</p>
-      <div class="mys-studio-side__preview" data-mys-studio-preview>${await renderPreview(d.template,c,draftPhoto)}</div></aside>`;
+      <div class="mys-studio-side__preview" data-mys-studio-preview>${await renderPreview(d.template,c,draftPhoto,true,d.has_venue_photo?`${path}/lieu.webp`:null)}</div></aside>`;
     showPrivate(res,`Votre création · ${t.name}`,`<div class="mys-creation-stage">${editPanel}${side}</div>`,req.user,d.template);
   });
   router.post(`${route}/enregistrer`,async(req,_res,next)=>{
@@ -204,26 +210,30 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     await limited(db,req,config,'selfserve_edit',360,3600);
     next();
   },photoUpload,async(req,res)=>{
-    const photo=await cleanPhoto(req.file);
+    const [photo,venuePhoto]=await Promise.all([cleanPhoto(req.files?.photo?.[0]),cleanPhoto(req.files?.venue_photo?.[0])]);
     const revision=integer(req.body.revision,0,1000000000);
     const saved=await db.transaction(async(tx)=>{
       const d=await owned(tx,req,req.params.id,true);
       assert(!d.paid_at&&d.payment_status!=='pending',409,'Terminez ou annulez le paiement avant de modifier cette version.');
       assert(d.revision===revision,409,'Ce brouillon a changé. Rechargez la page pour continuer.');
       const contents=fields(req.body,d.template);
+      assert(!venuePhoto || d.template==='eternite',400,'Cet emplacement est réservé au modèle mariage.');
+      const removePhoto=checked(req.body.retirer_photo), removeVenue=checked(req.body.retirer_venue_photo);
       await tx.query(`update selfserve_drafts set contents=$2,revision=revision+1,updated_at=now(),
-        photo=case when $3::bytea is not null then $3::bytea when $4 then null else photo end where id=$1`,
-        [d.id,contents,photo,checked(req.body.retirer_photo)]);
-      return {id:d.id,revision:d.revision+1,template:d.template,contents,hasPhoto:!!photo||(d.has_photo&&!checked(req.body.retirer_photo))};
+        photo=case when $3::bytea is not null then $3::bytea when $4 then null else photo end,
+        venue_photo=case when $5::bytea is not null then $5::bytea when $6 then null else venue_photo end where id=$1`,
+        [d.id,contents,photo,removePhoto,venuePhoto,removeVenue]);
+      return {id:d.id,revision:d.revision+1,template:d.template,contents,
+        hasPhoto:!!photo||(d.has_photo&&!removePhoto),hasVenuePhoto:!!venuePhoto||(d.has_venue_photo&&!removeVenue)};
     });
-    if(req.get('x-studio')==='1') return res.json({revision:saved.revision,html:await renderPreview(saved.template,saved.contents,saved.hasPhoto?`${pathTo(saved.id)}/photo.webp`:null)});
+    if(req.get('x-studio')==='1') return res.json({revision:saved.revision,html:await renderPreview(saved.template,saved.contents,saved.hasPhoto?`${pathTo(saved.id)}/photo.webp`:null,true,saved.hasVenuePhoto?`${pathTo(saved.id)}/lieu.webp`:null)});
     res.redirect(303,`${pathTo(saved.id)}/apercu`);
   });
   router.get(`${route}/apercu`,async(req,res)=>{
     const d=await claim(req,await owned(db,req,req.params.id));
     const t=info(d), path=pathTo(d.id), p=await getPurchase(d);
     const c=d.paid_at&&p ? p.snapshot : d.contents;
-    const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at);
+    const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/lieu.webp`:null);
     let proceed='';
     if(!d.paid_at&&c.title) {
       if(d.owner_id&&config.publicCheckout&&config.selfserveEnabled) {
@@ -281,8 +291,8 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       const created=await one(tx,`insert into orders(customer_id,product_id,product_name,category,amount,buyer_email,client_name,source,
         terms_version,terms_accepted_at,checkout_key,publication_months) values($1,$2,$3,$4,$5,$6,$7,'checkout',$8,now(),$9,$10) returning *`,
         [req.user.id,t.product,t.name,t.category,t.amount,req.user.email,d.contents.signature||req.user.email,config.termsVersion,randomUUID(),months]);
-      await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo)
-        select $1,id,contents,template,photo from selfserve_drafts where id=$2`,[created.id,d.id]);
+      await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
+        select $1,id,contents,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id]);
       await tx.query('update selfserve_drafts set current_order_id=$2,updated_at=now() where id=$1',[d.id,created.id]);
       await addHistory(tx,created.id,'checkout','Aperçu privé validé avant ouverture de Stripe');
       return created;
@@ -331,10 +341,20 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const row=await one(db,'select photo from selfserve_purchases where public_key=$1',[p.public_key]);
     sendPhoto(res,row?.photo);
   });
+  router.get(`${route}/lieu.webp`,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    const row=await one(db,'select venue_photo from selfserve_drafts where id=$1',[d.id]);
+    sendPhoto(res,row?.venue_photo);
+  });
+  router.get('/i/:key/lieu.webp',async(req,res)=>{
+    const p=await livePurchase(req.params.key);
+    const row=await one(db,'select venue_photo from selfserve_purchases where public_key=$1',[p.public_key]);
+    sendPhoto(res,row?.venue_photo);
+  });
   router.get('/i/:key',async(req,res)=>{
     const p=await livePurchase(req.params.key);
     privatePage(res);
-    const contents={...p.snapshot,photoUrl:p.has_photo?`${publicTo(p.public_key)}/photo.webp`:null};
+    const contents={...p.snapshot,photoUrl:p.has_photo?`${publicTo(p.public_key)}/photo.webp`:null,venuePhotoUrl:p.has_venue_photo?`${publicTo(p.public_key)}/lieu.webp`:null};
     res.set('Referrer-Policy','no-referrer').type('html').send(shell('Votre faire-part',await renderDesign(p.template,contents),p.template,{immersive:true,wide:true}));
   });
 }

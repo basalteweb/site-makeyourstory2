@@ -20,19 +20,21 @@ const stage = (kicker,title,inner,className='',id='') => `<section class="mys-et
   <p class="mys-eternite__chapter-kicker">${kicker}</p><h2>${title}</h2>${inner}
 </section>`;
 
-export function renderEternite({title='',message='',date='',location='',signature='',photoUrl=null,story='',program='',address='',details=''}={}) {
+export function renderEternite({title='',message='',date='',location='',signature='',photoUrl=null,story='',program='',address='',details='',venuePhotoUrl=null}={}) {
   const heading=clean(title)||'Camille & Julien';
   const dateLabel=readableDate(date);
   const initials=heading.split(/\s*(?:&|\bet\b)\s*/iu).map(part=>part.trim().match(/\p{L}/u)?.[0]).filter(Boolean).slice(0,2).join(' · ');
   const photo=typeof photoUrl==='string' && photoUrl.startsWith('/') && !photoUrl.startsWith('//') && !photoUrl.includes('\\') ? photoUrl : '';
+  const venuePhoto=typeof venuePhotoUrl==='string' && venuePhotoUrl.startsWith('/') && !venuePhotoUrl.startsWith('//') && !venuePhotoUrl.includes('\\') ? venuePhotoUrl : '';
+  const venueImage=venuePhoto?`<figure class="mys-eternite__venue-photo"><img src="${escape(venuePhoto)}" alt="Photo du lieu de la cérémonie" loading="lazy" decoding="async"></figure>`:'';
   const moments=timeline(program);
-  const extended=!!(clean(story)||moments.length||clean(address)||clean(details));
+  const extended=!!(clean(story)||moments.length||clean(address)||clean(details)||venuePhoto);
   const map=clean(address)?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(clean(address)):'';
   const photoFigure=photo?`<figure class="mys-eternite__portrait"><img src="${escape(photo)}" alt="Photo du couple"${extended?' loading="lazy" decoding="async"':''}></figure>`:'';
   const chapterLinks=[
     clean(story)||photo?['eternite-histoire','L’histoire']:null,
     moments.length?['eternite-programme','Le programme']:null,
-    clean(address)||clean(details)?['eternite-infos','Les infos pratiques']:null
+    clean(address)||clean(details)||venuePhoto?['eternite-infos','Les infos pratiques']:null
   ].filter(Boolean);
   const photoChapter=photo?`<section class="mys-eternite__chapter mys-eternite__chapter--cinema" id="eternite-histoire" data-eternite-reveal>
     <div class="mys-eternite__cinema-scene">${photoFigure}<div class="mys-eternite__cinema-title">
@@ -62,7 +64,7 @@ export function renderEternite({title='',message='',date='',location='',signatur
       ${stage('Le mot des mariés','Nous avons choisi de dire oui.',`<p class="mys-eternite__prose">${escape(introduction(message))}</p>`,'mys-eternite__chapter--letter')}
       ${photoChapter||(clean(story)?stage('Notre histoire','Le chemin jusqu’à nous.',`<p class="mys-eternite__prose">${escape(story)}</p>`,'','eternite-histoire'):'')}
       ${moments.length?stage('Le grand jour','Les moments à partager.',`<ol class="mys-eternite__timeline">${moments.map((entry,i)=>`<li><span>${escape(entry.time||String(i+1).padStart(2,'0'))}</span><strong>${escape(entry.label)}</strong></li>`).join('')}</ol>`,'mys-eternite__chapter--programme','eternite-programme'):''}
-      ${clean(address)||clean(details)?stage('Avant de venir','Les infos pratiques.',`${location?`<p class="mys-eternite__venue">${escape(location)}</p>`:''}${address?`<p class="mys-eternite__prose">${escape(address)}</p>`:''}${details?`<p class="mys-eternite__prose">${escape(details)}</p>`:''}${map?`<a class="mys-eternite__open" href="${escape(map)}" target="_blank" rel="noopener noreferrer">Voir l’itinéraire <span aria-hidden="true">↗</span></a>`:''}`,'','eternite-infos'):''}
+      ${clean(address)||clean(details)||venuePhoto?stage('Avant de venir','Les infos pratiques.',`${venueImage}${location?`<p class="mys-eternite__venue">${escape(location)}</p>`:''}${address?`<p class="mys-eternite__prose">${escape(address)}</p>`:''}${details?`<p class="mys-eternite__prose">${escape(details)}</p>`:''}${map?`<a class="mys-eternite__open" href="${escape(map)}" target="_blank" rel="noopener noreferrer">Voir l’itinéraire <span aria-hidden="true">↗</span></a>`:''}`,'','eternite-infos'):''}
       <footer class="mys-eternite__goodbye"><span aria-hidden="true">❦</span><p>On a hâte de vous retrouver.</p><em>${escape(clean(signature)||heading)}</em></footer>
     </div>`:''}
   </article>`;

@@ -10,6 +10,8 @@ if(form){
     const payload=new FormData(form);
     payload.delete('photo');
     payload.delete('retirer_photo');
+    payload.delete('venue_photo');
+    payload.delete('retirer_venue_photo');
     dirty=false;
     inflight=(async()=>{
       try{

@@ -29,7 +29,7 @@ const assetTypes = new Set(['.css','.js','.webp','.png','.jpg','.jpeg','.svg','.
 
 export async function createApp(config = configFrom(), { stripeClient } = {}) {
   const db = await openDatabase(config);
-  const selfserveAvailable=Boolean((await one(db,"select to_regclass('makeyourstory.selfserve_drafts') as installed")).installed);
+  const selfserveAvailable=Boolean((await one(db,"select exists(select 1 from information_schema.columns where table_schema='makeyourstory' and table_name='selfserve_drafts' and column_name='venue_photo') as installed")).installed);
   assert(!config.selfserveEnabled||selfserveAvailable,500,'Appliquez la migration du studio autonome avant de l’activer.');
   config.selfserveAvailable=selfserveAvailable;
   if (config.live && config.publicCheckout) {

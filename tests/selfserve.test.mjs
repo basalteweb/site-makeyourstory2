@@ -58,6 +58,9 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   assert.match(home,/href="\/creer\/">Créer mon faire-part gratuitement/);
   const catalog=await (await expectStatus(await alice('/creer/'),200)).text();
   assert.match(catalog,/Éternité/);assert.match(catalog,/Joyeuses fêtes/);
+  const marriageCatalog=await (await expectStatus(await alice('/creer/?evenement=mariage'),200)).text();
+  assert.match(marriageCatalog,/Personnaliser gratuitement/);
+  assert.doesNotMatch(marriageCatalog,/joyeuses-fetes/);
   await expectStatus(await alice('/creer/modeles/eternite'),200);
   await expectStatus(await alice('/creer/modeles/joyeuses-fetes'),200);
   const d=await expectStatus(await alice('/creer/brouillons',{modele:'eternite'}),303);
@@ -69,11 +72,16 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   upload.set('revision','0');upload.set('title','Alice & Bob');upload.set('message','Venez célébrer avec nous.');
   const raw=await sharp({create:{width:10,height:18,channels:3,background:'white'}}).jpeg().withMetadata({orientation:6}).toBuffer();
   upload.set('photo',new Blob([raw],{type:'image/jpeg'}),'event.jpg');
+  upload.set('venue_photo',new Blob([raw],{type:'image/jpeg'}),'lieu.jpg');
   const save=await expectStatus(await alice(draft+'/enregistrer',upload),303);
   assert.equal(save.headers.get('location'),draft+'/apercu');
   const preview=await (await expectStatus(await alice(draft+'/apercu'),200)).text();
   assert.match(preview,/Alice &amp; Bob/);
   assert.match(preview,/mys-preview-imprint/);
+  assert.match(preview,/Photo du lieu de la cérémonie/);
+  const ownVenue=await expectStatus(await alice(draft+'/lieu.webp'),200);
+  assert.equal((await sharp(Buffer.from(await ownVenue.arrayBuffer())).metadata()).exif,undefined);
+  await expectStatus(await anon(draft+'/lieu.webp'),404);
   const photo=await expectStatus(await alice(draft+'/photo.webp'),200);
   const sanitized=await sharp(Buffer.from(await photo.arrayBuffer())).metadata();
   assert.equal(sanitized.exif,undefined);assert.equal(sanitized.width,18);
@@ -142,6 +150,7 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   assert.match(inlineQr.headers.get('content-type'),/^image\/png/);
   assert.deepEqual(await (await expectStatus(await alice(draft+'/paiement-etat'),200)).json(),{state:'paid'});
   await expectStatus(await anon('/i/'+p.public_key+'/photo.webp'),200);
+  await expectStatus(await anon('/i/'+p.public_key+'/lieu.webp'),200);
   await expectStatus(await alice(draft+'/qr.png'),200);
   await expectStatus(await alice(draft+'/depublier',{}),303);
   await expectStatus(await anon('/i/'+p.public_key),404);
