@@ -3,3 +3,125 @@
 .oc-cover{display:flex;align-items:center;justify-content:center;gap:clamp(1rem,4vw,4rem);text-align:center;isolation:isolate;position:relative;padding:clamp(2rem,6vw,5rem);min-height:320px;background:radial-gradient(ellipse at 10% 12%,var(--wash),transparent 65%),var(--paper)}
 .oc-cover:before,.oc-cover:after{content:"";position:absolute;z-index:-1;width:13rem;height:13rem;border:1px solid var(--accent);opacity:.28;transform:rotate(32deg);border-radius:48%;top:-9rem;left:-4rem}.oc-cover:after{inset:auto -6rem -10rem auto;width:18rem;height:18rem}.oc-confettis .oc-cover{background:repeating-linear-gradient(105deg,transparent 0 42px,#fff3 43px 55px),var(--paper)}.oc-copy{flex:1;min-width:0}.oc-card .oc-label{font:600 .72rem/1.5 system-ui;letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}.oc-card h1{font:normal clamp(2.6rem,6vw,5.7rem)/.99 Georgia,serif;letter-spacing:-.055em;color:var(--ink);text-wrap:balance;overflow-wrap:anywhere;margin:.32em 0}.oc-billet-doux h1{font-style:italic}.oc-card .oc-message{font:normal clamp(1.05rem,2.1vw,1.4rem)/1.52 Georgia;color:var(--ink);max-width:36ch;margin:1.3rem auto 0}.oc-cover figure{margin:.5rem;flex:0 1 36%;padding:.55rem .55rem 1.5rem;background:#fffdf7;box-shadow:0 12px 30px #27193326;transform:rotate(3deg)}.oc-cover img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover}.oc-premiers-jours .oc-cover figure{border-radius:48% 48% 6px 6px;overflow:hidden}.oc-letter{max-width:44rem;margin:auto;padding:clamp(1.6rem,5vw,4rem);text-align:center}.oc-letter p,.oc-card .oc-message,.oc-letter footer{white-space:pre-line;overflow-wrap:anywhere}.oc-letter p{font:normal clamp(1.15rem,2.2vw,1.55rem)/1.65 Georgia;color:var(--ink)}.oc-detail-photo{max-width:100%;max-height:62vh;border:7px solid #fff9f0}.oc-info{margin:2rem auto;border-block:1px solid var(--wash);padding:1rem}.oc-info p{font:500 1rem/1.55 system-ui}.oc-letter footer{font:italic 1.6rem Georgia;color:var(--accent);margin-top:1.8rem}
 @media(max-width:600px){.oc-cover{flex-direction:column;padding:2.6rem 1.25rem 1.8rem}.oc-cover figure{width:72%;max-width:265px}.oc-card{margin:.6rem auto}.oc-letter{padding:1.55rem}}
+
+/* Each leaf has a separate composition and decorative background. */
+.oc-card.oc-confettis {
+  --night: #152939;
+  --gold: #eed29b;
+  --paper: #fff8eb;
+  --ink: #1e3240;
+  background: var(--night);
+  color: var(--paper);
+  border-radius: 6px;
+}
+.birthday-scene {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  align-content: center;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: clamp(24rem, 55vw, 42rem);
+  box-sizing: border-box;
+  padding: clamp(1.7rem,5vw,4.7rem);
+  scroll-margin-top: 1rem;
+}
+[data-birthday-book][data-book-ready] [data-birthday-scene][aria-hidden="true"] {display:none}
+.birthday-scene--cover {
+  background:
+    linear-gradient(90deg, #071522ed 0%, #0c1929a6 44%, #17233812 80%),
+    url('/assets/mys-confettis-nuit.webp') center 57% / cover no-repeat,
+    #10202f;
+}
+.birthday-scene--story {
+  background:
+    linear-gradient(105deg,#302137f5 5%,#46273ce8 55%,#5f364daf),
+    url('/assets/mys-confettis-nuit.webp') center 24% / 130% auto no-repeat,
+    #342638;
+}
+.birthday-scene--rendezvous {
+  background:
+    linear-gradient(120deg,#074043ca,#1a474ada 65%,#0b383ebf),
+    url('/assets/mys-confettis-nuit.webp') right bottom / cover no-repeat,
+    #103e43;
+}
+.birthday-scenery {position:absolute;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
+.birthday-scenery::before,.birthday-scenery::after {
+  content:"";
+  position:absolute;
+  right:-6rem;top:-12rem;
+  width:clamp(20rem,42vw,35rem);aspect-ratio:1;
+  border-radius:50%;
+  border:1px solid #e8c38b80;
+  box-shadow:0 0 0 10px #ffffff06,0 0 0 11px #dcb89b47,0 0 0 29px #ffffff03,0 0 0 30px #dcb89b35;
+}
+.birthday-scenery::after {right:auto;top:auto;bottom:-17rem;left:-12rem;width:32rem}
+.birthday-scene--story .birthday-scenery::before {width:13rem;height:190%;right:5%;top:-75%;border-radius:50%;transform:rotate(-28deg);border-width:5px;border-color:#efb28b33}
+.birthday-scene--rendezvous .birthday-scenery::before {border-radius:0;transform:rotate(36deg);top:45%;right:-6rem}
+.birthday-scenery i {position:absolute;display:block;width:4px;height:12px;background:#d6ad70;opacity:.76;transform:rotate(32deg)}
+.birthday-scenery i:nth-child(1){top:9%;left:17%}.birthday-scenery i:nth-child(2){top:15%;left:83%;width:7px;height:7px;border-radius:50%}
+.birthday-scenery i:nth-child(3){top:54%;left:95%;transform:rotate(-27deg)}.birthday-scenery i:nth-child(4){top:87%;left:78%;width:8px;height:12px;transform:rotate(56deg)}
+.birthday-scenery i:nth-child(5){top:77%;left:5%;width:5px;height:5px;border-radius:50%}.birthday-scenery i:nth-child(6){top:94%;left:39%}
+.birthday-scenery i:nth-child(7){top:4%;left:65%;height:7px}.birthday-scenery i:nth-child(8){top:33%;left:5%;width:3px;height:6px}
+.birthday-stage {display:grid;align-content:center;align-items:center;gap:clamp(1.3rem,4vw,3rem);min-width:0}
+.birthday-stage:has(.birthday-photo){grid-template-columns:minmax(0,1fr) minmax(140px,30%)}
+.birthday-heading,.birthday-story-copy {min-width:0}
+.oc-confettis .birthday-label {
+  display:flex;align-items:center;gap:.7rem;
+  margin:0 0 1.15rem;color:var(--gold);
+  font:650 .75rem/1.45 system-ui,sans-serif;
+  letter-spacing:.13em;text-transform:uppercase;
+}
+.birthday-label::before {content:"";width:2.2rem;height:1px;background:currentColor}
+.oc-confettis .birthday-heading h1 {
+  margin:0;max-width:16ch;color:var(--paper);
+  font:normal clamp(3rem,6.6vw,6.35rem)/1 Georgia,serif;
+  letter-spacing:-.05em;text-wrap:balance;overflow-wrap:anywhere;
+}
+.oc-confettis .birthday-photo {min-width:0;margin:0;text-align:center}
+.birthday-photo img {display:block;width:auto;max-width:100%;height:auto;max-height:23rem;margin-inline:auto;border-radius:3px;box-shadow:0 0 0 1px #e6cc9290,0 .7rem 2rem #07141c45}
+.oc-confettis .birthday-photo .mys-photo-caption {color:#f7e8d8;font:italic .95rem/1.45 Georgia,serif}
+.oc-confettis .birthday-phrase,.oc-confettis .birthday-ticket h2 {margin:0 0 .45em;color:var(--paper);font:normal clamp(2.15rem,4.5vw,3.8rem)/1.07 Georgia,serif;letter-spacing:-.036em;text-wrap:balance;overflow-wrap:anywhere}
+.oc-confettis .birthday-story-copy p {max-width:53ch;margin:0 0 .85em;color:#fff4ea;font:400 clamp(1.04rem,1.5vw,1.22rem)/1.59 system-ui,sans-serif;overflow-wrap:anywhere}
+.birthday-ticket {background:var(--paper);border:1px solid #e1ccac;padding:clamp(1.4rem,4vw,3.4rem);box-shadow:0 1rem 2rem #03222135;max-width:42rem;width:100%;box-sizing:border-box;justify-self:center}
+.oc-confettis .birthday-ticket h2 {color:var(--ink);font-style:italic}
+.birthday-facts {margin:1rem 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1rem 1.4rem;padding:1.2rem 0 0;border-top:1px solid #d5c7ac}
+.birthday-facts dt {color:#72532d;font:650 .73rem/1.45 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.birthday-facts dd {margin:.28rem 0 0;color:var(--ink);font:500 1.02rem/1.5 system-ui,sans-serif;white-space:pre-line;overflow-wrap:anywhere}
+.oc-confettis .birthday-ticket .birthday-signature,.oc-confettis .birthday-story-copy .birthday-signature {margin:1.3rem 0 0;color:#745531;font:italic 1.53rem/1.35 Georgia,serif;overflow-wrap:anywhere}
+.oc-confettis .birthday-story-copy .birthday-signature{color:var(--gold)}
+.birthday-nav {display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:clamp(1.6rem,4vw,3rem);flex-wrap:wrap}
+.birthday-nav a {display:inline-flex;align-items:center;gap:.65rem;min-height:44px;padding:.2rem .1rem;color:#fff4e0;font:600 .94rem/1.4 system-ui,sans-serif;text-decoration:none}
+.birthday-nav .birthday-forward {padding:.6rem 1.25rem;border-radius:2rem;color:#172c35;background:var(--gold);margin-left:auto}
+.birthday-scene--cover .birthday-forward {margin-left:0}
+.birthday-nav a:focus-visible {outline:3px solid white;outline-offset:3px}
+.birthday-visually-hidden {position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%);border:0}
+@keyframes birthday-paper-in {from {opacity:0;transform:translateY(.55rem)}to {opacity:1;transform:none}}
+@keyframes birthday-glint {from {opacity:.15;translate:0 -.7rem}to {opacity:.76;translate:0}}
+@media (prefers-reduced-motion:no-preference) {
+  .birthday-stage {animation:birthday-paper-in .55s ease-out both}
+  .birthday-scenery i {animation:birthday-glint .8s ease-out both}
+  .birthday-scenery i:nth-child(2n) {animation-delay:.15s}
+}
+@media (max-width:600px) {
+  .birthday-scene {min-height:clamp(25rem,65svh,38rem);padding:1.8rem 1.35rem}
+  .birthday-scene--cover {background-position:center, 66% center}
+  .birthday-stage,.birthday-stage:has(.birthday-photo) {grid-template-columns:1fr;gap:1.4rem}
+  .birthday-stage .birthday-photo {justify-self:start;max-width:100%}
+  .birthday-stage .birthday-photo img {max-height:11rem;margin-inline:0}
+  .birthday-facts {grid-template-columns:1fr;gap:.8rem}
+  .birthday-nav {gap:.6rem}
+}
+@media print {
+  [data-birthday-book][data-book-ready] [data-birthday-scene][aria-hidden="true"] {display:grid}
+  .birthday-scene {break-inside:avoid}
+  .birthday-nav {display:none}
+}
+
+.mys-private-render:has([data-birthday-book])>.mys-preview-imprint{
+  inset:.9rem 1rem auto auto;width:auto;height:auto;opacity:1;background:none;
+  color:#fff6e2;font:600 .56rem/1.2 system-ui;letter-spacing:.13em;text-transform:uppercase;
+  text-shadow:0 1px 5px #051423;
+}
+.mys-private-render:has([data-birthday-book])>.mys-preview-imprint::after{content:"Aperçu privé · MakeYourStory"}
+form[data-mys-rewrite]{display:flex;justify-content:center;margin:1.15rem auto}

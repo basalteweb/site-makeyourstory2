@@ -105,6 +105,27 @@ Le champ reply s’adresse à la personne qui crée la carte. Pose une seule que
 À l’étape family ou decor, si la réponse reste vague et qu’un détail changerait vraiment le texte, garde la même étape dans next, laisse tous les champs null et demande ce détail. Si une précision a déjà été demandée, avance avec ce que tu as.
 Quand tu passes à family, invite la personne à préciser un souhait ou un clin d’œil pour ses destinataires. Quand tu passes à decor, propose un second détail facultatif à partir de ses mots. Ne redemande jamais une information déjà donnée. Ne suppose ni retrouvailles, ni repas commun, ni présence d’enfants. Si le client souhaite déléguer, rédige directement.
 Quand le client vient de raconter une scène ou de nommer une personne ou un objet qui compterait sur la carte, photoQuestion peut proposer une photo illustrant précisément ce détail, en une question facultative. Par exemple : « Si vous l’avez sous la main, avez-vous une photo de cette étoile que Mamie garde pour le sapin ? » Laisse photoQuestion null pour un simple souhait, une hésitation ou une étape déjà illustrée. Ne dis jamais que tu as vu ou reçu une image. Dans reply, pose la prochaine question sur le récit ; le studio gère le moment de la photo.`;
+const christmasVoice = `
+Écris une scène miniature qu’un proche aurait plaisir à recevoir. Trouve une expression affectueuse dans l’action confiée, une image littéraire et une chute. L'auteur et ses enfants apparaissent en « nous », « nos » ou « avec nous » lorsqu’il parle de sa famille. Le « vous » s'adresse aux lecteurs ; ne leur attribue jamais les enfants de l'expéditeur. Respecte les prénoms, avec leur majuscule, et évite l'effet fiche d'identité : les âges ne sont pas obligatoires. Pas de mots de conseiller (« vous avez envie de », « vous avez choisi ») dans les champs imprimés.
+Exemple fictif, dont aucun prénom ne doit passer dans une autre histoire : si l'auteur dit « Nous avons fait le sapin avec nos enfants, Lou et Sam », on peut écrire « Cette année, nos deux petits lutins s'appellent Lou et Sam. Avec eux, faire le sapin, c'est déjà fêter Noël. » Le mot lutins est une image affectueuse : ne leur invente pas des missions, des maladresses, un éclat de rire ni un geste précis. Cherche une autre image si le vécu s'y prête mieux.
+Ne transforme jamais un âge en jalon biographique. Un bébé d'un an ou de quelques mois ne signifie pas que c'est son premier Noël. N’écris « premier Noël » qu'après affirmation explicite pour cet enfant. Si cela enrichit la carte, tu peux demander une fois « Est-ce son premier Noël ? » en précisant le prénom si plusieurs enfants sont évoqués. La question seule n’est jamais une confirmation. Quand tu choisis cette relance à family ou decor, garde next sur l’étape actuelle et fournis déjà le passage rédigé à partir des faits sûrs. Une réponse négative, « passer » ou « je ne sais pas » garde ce texte. Ne transforme pas la question de l'IA en matière pour la carte.`;
+
+const mentionsFirstChristmas=text=>/\b(?:premier|1er|tout premier)\s+noel\b|\bnoel pour la premiere fois\b/.test(plain(text));
+function confirmedFirstChristmas(data){
+  const messages=[...data.history,{role:'user',text:data.message}];
+  let confirmed=Object.entries(data.current).some(([k,text])=>finaleFields.includes(k)&&mentionsFirstChristmas(text)&&!/[?]/.test(text)&&!/(?:pas|jamais|ni)\s+(?:son|leur|un|le)\s+(?:tout\s+)?(?:premier|1er) noel/.test(plain(text)));
+  for(const [i,item] of messages.entries()){
+    if(item.role!=='user')continue;
+    const words=plain(item.text);
+    const answering=i>0&&messages[i-1].role==='assistant'&&mentionsFirstChristmas(messages[i-1].text);
+    if(mentionsFirstChristmas(words)){
+      if(/\?|\b(?:peut-etre|pas sur|je (?:ne )?sais pas|je (?:me )?demande)\b/.test(item.text+' '+words))continue;
+      confirmed=!/\b(?:pas|jamais|ni)\s+(?:son|leur|un|le)\s+(?:tout\s+)?(?:premier|1er) noel/.test(words);
+    }else if(answering&&/^oui\b/.test(words))confirmed=true;
+    else if(answering&&/^non\b/.test(words))confirmed=false;
+  }
+  return confirmed;
+}
 function guideQuestion(reply) {
   if (typeof reply !== 'string') return '';
   const question = reply.trim();
@@ -130,7 +151,7 @@ async function openaiTurn(data,{env,fetchImpl}){
   const result=await fetchImpl('https://api.openai.com/v1/responses',{
     method:'POST',signal:AbortSignal.timeout(14000),
     headers:{Authorization:'Bearer '+env.MYS_DIALOGUE_OPENAI_KEY,'Content-Type':'application/json'},
-    body:JSON.stringify({model:env.MYS_DIALOGUE_MODEL,store:false,instructions:finalizing?finaleInstructions:instructions+guideInstructions,max_output_tokens:finalizing?1150:850,
+    body:JSON.stringify({model:env.MYS_DIALOGUE_MODEL,store:false,instructions:(finalizing?finaleInstructions:instructions+guideInstructions)+christmasVoice,max_output_tokens:finalizing?1150:850,
       input:JSON.stringify(finalizing?{...data,current:Object.fromEntries(Object.entries(data.current).filter(([key])=>['audience',...finaleFields].includes(key)))}:data),text:{format:{type:'json_schema',name:'story_turn',strict:true,schema}}})
   });
   assert(result.ok,503,'Le guide est momentanément indisponible. Tes mots sont conservés à l’écran ; tu peux réessayer ou continuer à la main.');
@@ -142,6 +163,8 @@ async function openaiTurn(data,{env,fetchImpl}){
 export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
   const mode=storyMode(env);
   assert(mode,404,'Le guide n’est pas disponible.');
+  const mayMentionFirst=confirmedFirstChristmas(data);
+  const grounded=text=>!mentionsFirstChristmas(text)||mayMentionFirst;
   if(data.step==='finale'){
     const eligible=data.eligible.filter(key=>data.current[key]||(['title','ending'].includes(key)&&(data.current.familyStory||data.current.decorStory)));
     const fallback=()=>({mode,reply:'Votre carte est prête.',patch:artDirection({},data.current,data.visuals),next:'review'});
@@ -152,7 +175,7 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
     for(const key of eligible){
       const value=clean(proposed?.patch?.[key],caps[key]);
       const source=data.current[key]||'';
-      if(value&&!metaCopy(value)&&!/<\/?[a-z]|https?:\/\//i.test(value)&&!(futurePlan(source)&&!alreadyHappened(source)&&alreadyHappened(value)))patch[key]=value;
+      if(value&&grounded(value)&&!metaCopy(value)&&!/<\/?[a-z]|https?:\/\//i.test(value)&&!(futurePlan(source)&&!alreadyHappened(source)&&alreadyHappened(value)))patch[key]=value;
     }
     return {mode,reply:'Votre carte est prête.',patch,next:'review'};
   }
@@ -202,7 +225,7 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
   for(const field of storySteps[data.step].fields){
     if(field==='message'&&data.step==='family'&&!firstWish)continue;
     const val=clean(proposed?.patch?.[field],caps[field]);
-    if(val&&!(futureOnly&&alreadyHappened(val))&&!/https?:\/\/|<\/?[a-z]/i.test(val)&&!metaCopy(val)&&!(field==='familyStory'&&memoryPrompt('family',val))&&!(field==='decorStory'&&memoryPrompt('decor',val)))patch[field]=val;
+    if(val&&grounded(val)&&!(futureOnly&&alreadyHappened(val))&&!/https?:\/\/|<\/?[a-z]/i.test(val)&&!metaCopy(val)&&!(field==='familyStory'&&memoryPrompt('family',val))&&!(field==='decorStory'&&memoryPrompt('decor',val)))patch[field]=val;
   }
   if(data.step==='opening'&&!patch.message&&!patch.familyStory&&!patch.decorStory) {
     const preset=openingPreset(data.message);
@@ -214,11 +237,14 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
     if(!patch[key]){
       delete patch[heading];
       const exact=clean(data.message.match(/^(?:corrig\w*|modifi\w*|chang\w*)[^:]*:\s*(.+)$/is)?.[1]||data.message,caps[key]);
-      if(exact.split(/\s+/).length>=4&&!metaCopy(exact)&&!/<\/?[a-z]|https?:\/\//i.test(exact))patch[key]=exact;
+      if((!alreadyAsked||!data.current[key])&&grounded(exact)&&exact.split(/\s+/).length>=4&&!metaCopy(exact)&&!/<\/?[a-z]|https?:\/\//i.test(exact))patch[key]=exact;
     }
   }
   if(data.step==='opening'&&futureOnly&&!patch.message&&!patch.familyStory&&!patch.decorStory&&!metaCopy(data.message))patch.message=clean(data.message,caps.message);
   if(firstWish&&!patch.message)patch.message=firstWish;
+  if(memoryStep&&!alreadyAsked&&question&&proposed?.next===data.step){
+    return {mode,reply:'Un petit détail suffit. '+question,patch,next:data.step,needsDetail:true};
+  }
   const intro=Object.keys(patch).length ? {opening:'Votre message est prêt.',family:'Votre touche personnelle est ajoutée.',decor:'Ce deuxième détail est ajouté.',letters:'Votre courrier est prêt.',review:'Votre modification est prête.'}[data.step] : '';
   const followUp=question && proposed?.next===next && ['family','decor'].includes(next) ? question : storySteps[next].question;
   const second=!!patch.decorStory&&!patch.familyStory;

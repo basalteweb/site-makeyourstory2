@@ -248,3 +248,34 @@
     url("/assets/mys-fetes-atelier.webp") 35% top/auto 74% no-repeat,#2d1a26}
   .mf-immersive-edition.mf-world-lumieres .mf-cinema-shot--illustrated{place-items:end center;padding-top:clamp(140px,48cqw,220px)}
 }
+
+/* The first chapter follows the opening envelope. Native links turn the inner pages. */
+.mf-album {--mf-chapter-art:url("/assets/mys-fetes-decor.webp")}
+.mf-world-atelier .mf-album {--mf-chapter-art:url("/assets/mys-fetes-atelier.webp")}
+.mf-album .mf-memory,.mf-album .mf-ending {
+  min-height:clamp(23rem,57svh,43rem);
+  background:linear-gradient(90deg, #10271de8,#172e26c9),var(--mf-chapter-art) center 65% / cover no-repeat,#10271d;
+}
+.mf-album .mf-memory--decor {
+  background:linear-gradient(100deg,#152039d6,#321e36de),var(--mf-chapter-art) 80% 30% / cover no-repeat,#202336;
+}
+.mf-album .mf-ending {
+  display:grid;place-content:center;
+  background:linear-gradient(180deg,#131e36bb,#18283de8),var(--mf-chapter-art) center 20% / cover no-repeat,#18283d;
+}
+.mf-album-nav {display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap;padding:.8rem clamp(1.05rem,4cqw,2rem);background:#14271f;border-top:1px solid #c49a643d}
+.mf-album-nav a {display:inline-flex;align-items:center;gap:.55rem;min-height:44px;color:#f6e5c4;text-decoration:none;font:600 .94rem/1.4 system-ui,sans-serif}
+.mf-album-nav a[rel=next] {margin-left:auto;background:#f0d9b1;color:#23372c;padding:.45rem 1rem;border-radius:1.55rem}
+.mf-album-nav a:focus-visible {outline:3px solid #ffdf97;outline-offset:3px}
+@supports selector(:has(:target)) {
+  .mf-album:not(:has(>.mf-album-page:target))>.mf-album-page:not(:first-child),
+  .mf-album:has(>.mf-album-page:target)>.mf-album-page:not(:target) {display:none}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .mf-album-page:target .mf-memory-copy,.mf-album-page:target .mf-mail,.mf-album-page:target .mf-ending p {animation:mf-album-enter .45s ease-out both}
+  @keyframes mf-album-enter {from{opacity:0;transform:translateY(.4rem)}to{opacity:1;transform:none}}
+}
+@media print {
+  .mf-album>.mf-album-page {display:block!important;break-inside:avoid}
+  .mf-album-nav {display:none}
+}

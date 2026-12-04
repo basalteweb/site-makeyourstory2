@@ -45,6 +45,17 @@ function cinemaEnvelope(title) {
   </summary>`;
 }
 
+function winterAlbum(pages){
+  return `<div class="mf-album">${pages.map((page,i)=>{
+    const previous=pages[i-1];
+    const next=pages[i+1];
+    const previousLink=previous?`<a href="#noel-page-${previous.id}" rel="prev"><span aria-hidden="true">←</span> Retour</a>`:'';
+    const nextLink=next?`<a href="#noel-page-${next.id}" rel="next">${e(next.link)} <span aria-hidden="true">→</span></a>`:'';
+    return `<div class="mf-album-page" id="noel-page-${page.id}" tabindex="-1">${page.html}
+       ${previousLink||nextLink?`<nav class="mf-album-nav" aria-label="Pages de la carte">${previousLink}${nextLink}</nav>`:''}</div>`;
+  }).join('')}</div>`;
+}
+
 /** Shared festive design for preview and publication. Input is plain text; photo, if present, must be a same-origin path. */
 export function renderFetes(contents = {}) {
   const photo = safePhoto(contents.photoUrl);
@@ -63,12 +74,24 @@ export function renderFetes(contents = {}) {
   const date = isoDate && Number.isFinite(isoDate.valueOf())
     ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' }).format(isoDate)
     : contents.date;
+  const elves=letter('elves','Le mot des lutins farceurs','Les lutins de l’atelier',contents.elvesNote);
+  const santa=letter('santa','Une lettre du Père Noël','Le Père Noël',contents.santaNote);
   const chapters={
     family:family?memory('family',contents.familyHeading||'Ceux qui comptent',contents.familyStory,portraitInAlbum,'Photo de vos proches',contents.festiveMoments?'Ce qui nous rassemble':'Nos souvenirs'):'',
     decor:memory('decor',(contents.decorHeading??'La maison s’illumine')||'Un instant de Noël',contents.decorStory,decor,contents.decorHeading===undefined?'Photo des décorations de Noël':'Photo du deuxième souvenir',contents.decorHeading===undefined?'Les lumières de Noël':contents.festiveMoments?'Les petits moments des fêtes':'Nos souvenirs'),
-    letters:letter('elves','Le mot des lutins farceurs','Les lutins de l’atelier',contents.elvesNote)+letter('santa','Une lettre du Père Noël','Le Père Noël',contents.santaNote)
+    letters:elves+santa
   };
   const order=art.artOrder==='courrier'?['letters','family','decor']:art.artOrder==='lumieres'?['decor','family','letters']:['family','decor','letters'];
+  const ending=`<div class="mf-ending"><span aria-hidden="true">✦</span><p>${e(contents.ending||'Que la magie reste un peu plus longtemps.')}</p></div>`;
+  const albumPages={
+    family:[{id:'famille',link:contents.familyHeading||'Ceux qui comptent',html:chapters.family}],
+    decor:[{id:'detail',link:contents.decorHeading||'Un instant de Noël',html:chapters.decor}],
+    letters:[{id:'lutins',link:'Le mot des lutins',html:elves},{id:'pere-noel',link:'La lettre du Père Noël',html:santa}]
+  };
+  const album=contents.fetesBook!==false && contents.immersiveEdition && firstChapter ? winterAlbum([
+    ...order.flatMap(k=>albumPages[k]).filter(p=>p.html),
+    {id:'dernier-mot',link:'Le dernier mot',html:ending}
+  ]) : '';
   const kicker={atelier:'Courrier d’un Noël enchanté',lumieres:'Quand décembre s’allume',reveillon:'Au chaud, ensemble'};
   return `<article class="mf-card${contents.immersiveEdition?' mf-immersive-edition':''}${artClasses}${firstChapter ? ' mf-story-card' : ''}" aria-label="Carte de fêtes">
     <details class="mf-cinema"${contents.cinemaOpen?' open':''}>${cinemaEnvelope(title)}
@@ -85,8 +108,7 @@ export function renderFetes(contents = {}) {
       ${firstChapter?`<a class="mf-open" href="#noel-en-famille" data-mys-fetes-open>Ouvrir notre Noël <span aria-hidden="true">↓</span></a>`:''}</div>
     </div>
     ${firstChapter?`<div id="noel-en-famille" class="mf-chapters" tabindex="-1">
-      ${order.map(key=>chapters[key]).join('')}
-      <div class="mf-ending"><span aria-hidden="true">✦</span><p>${e(contents.ending||'Que la magie reste un peu plus longtemps.')}</p></div>
+      ${album || order.map(key=>chapters[key]).join('')+ending}
     </div>`:''}
     <footer class="mf-footer"><span aria-hidden="true">✧</span> MakeYourStory <span aria-hidden="true">✧</span></footer>
     </div></details>

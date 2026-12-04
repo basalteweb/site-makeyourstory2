@@ -45,6 +45,7 @@ if(form){
     side.replaceChildren(content.content);
     side.scrollTop=previous;
     enhanceWeddings(side);
+    side.querySelectorAll("[data-birthday-book]").forEach(openBirthdayBook);
   }
   function queue(ms=900){
     clearTimeout(timer);
@@ -585,5 +586,34 @@ if(form)for(const link of document.querySelectorAll('[data-mys-full-preview] a,[
     event.preventDefault();
     const details=form.closest('details');if(details)details.open=true;
     form.requestSubmit();
+  });
+}
+
+function openBirthdayBook(book) {
+  const scenes=Array.from(book.querySelectorAll('[data-birthday-scene]'));
+  if(!scenes.length||book.hasAttribute('data-book-ready'))return;
+  function show(index,focus){
+    if(index<0||index>=scenes.length)return;
+    for(const [i,scene] of scenes.entries())scene.setAttribute('aria-hidden',String(i!==index));
+    book.setAttribute('data-book-ready','');
+    if(focus){
+      const scene=scenes[index];
+      scene.querySelector('h1,h2')?.focus({preventScroll:true});
+      if(book.getBoundingClientRect().top<0)book.scrollIntoView({block:'start'});
+    }
+  }
+  show(Math.max(0,scenes.findIndex(s=>'#'+s.id===location.hash)),false);
+  book.addEventListener('click',event=>{
+    const action=event.target.closest('a[data-birthday-page]');
+    if(!action||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();
+    show(Number(action.dataset.birthdayPage)-1,true);
+  });
+}
+document.querySelectorAll('[data-birthday-book]').forEach(openBirthdayBook);
+for(const rewrite of document.querySelectorAll('[data-mys-rewrite]')){
+  rewrite.addEventListener('submit',()=>{
+    const button=rewrite.querySelector('button');
+    button.disabled=true;button.textContent='Votre nouveau texte prend forme…';
   });
 }

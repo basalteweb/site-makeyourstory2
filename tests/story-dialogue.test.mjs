@@ -179,3 +179,29 @@ test('propose la photo liée au chapitre et tient compte des images déjà enreg
     assert.deepEqual(result.photoOffer,present?undefined:{slot:'venue_photo',question:photoQuestion});
   }
 });
+
+test('une scène du sapin reste rédigée pendant la question facultative sur le premier Noël',async()=>{
+  const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test'};
+  const ask=(raw,state,proposal)=>storyTurn(storyTurnInput(raw,state),{env,fetchImpl:async(_url,options)=>{
+    const instructions=JSON.parse(options.body).instructions;
+    assert.match(instructions,/une image affectueuse/);
+    assert.match(instructions,/Ne transforme jamais un âge en jalon/);
+    return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify(proposal)}]}]})};
+  }});
+  const message='Nous avons fait le sapin avec nos enfants Liam, six ans, et Charlie, un an.';
+  const safe='Cette année, nos deux petits lutins s’appellent Liam et Charlie. Faire le sapin avec eux, c’était déjà un peu Noël.';
+  const dubious='C’est le premier Noël de Charlie.';
+  const first=await ask({step:'family',message},{audience:'mes amis'},
+    {patch:{familyStory:safe,familyHeading:'Nos deux lutins'},reply:'Est-ce le premier Noël de Charlie ?',next:'family'});
+  assert.equal(first.next,'family');assert.equal(first.needsDetail,true);assert.equal(first.patch.familyStory,safe);
+  const history=[{role:'user',text:message},{role:'assistant',text:first.reply}];
+  const no=await ask({step:'family',message:'Non, c’est son deuxième.',history},first.patch,
+    {patch:{familyStory:dubious},reply:'Puis-je préciser son premier Noël ?',next:'family'});
+  assert.equal(no.next,'decor');assert.equal(no.patch.familyStory,undefined);
+  const yes=await ask({step:'family',message:'Oui, tout à fait.',history},first.patch,
+    {patch:{familyStory:dubious},next:'decor'});
+  assert.equal(yes.patch.familyStory,dubious);
+  const final=await ask({step:'finale',message:'Composer la carte',eligible:['familyStory'],history},first.patch,
+    {patch:{familyStory:dubious}});
+  assert.equal(final.patch.familyStory,undefined);
+});

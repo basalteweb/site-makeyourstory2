@@ -23,6 +23,33 @@ for(const slug of ['eternite','joyeuses-fetes','premiers-jours','confettis','bil
   assert.match(draft,/^\/creer\/brouillons\/[\da-f-]+$/);
   const editor=await (await request(draft)).text();
   assert.ok(editor.includes('data-mys-guide-form'));
+  if(slug==='confettis'){
+    assert.ok(html.includes('data-birthday-book'));
+    await request('/assets/mys-confettis-nuit.webp');
+    const original=new URLSearchParams({title:'La fête de Zoé',message:'Vous avez envie d’une fête chaleureuse pour les quarante ans de Zoé.',story:'Zoé fête ses quarante ans à 18 h au jardin avec ses amis.',location:'Le jardin',date:'2027-05-22',revision:editor.match(/name="revision" value="(\d+)"/)[1]});
+    const saved=await (await request(draft+'/enregistrer',original,true)).json();
+    const proposal=await(await request(draft+'/reecrire',new URLSearchParams({revision:saved.revision}))).text();
+    const params=new URLSearchParams();
+    for(const field of ['revision','proposition','preuve']){
+      const value=proposal.match(new RegExp('name="'+field+'" value="([^"]*)"'))?.[1];
+      assert.ok(value);params.set(field,value.replaceAll('&quot;','"').replaceAll('&#39;',"'").replaceAll('&amp;','&'));
+    }
+    const before=await(await request(draft+'/apercu')).text();
+    assert.ok(before.includes('Vous avez envie'));
+    const accepted=await request(draft+'/accepter-texte',params);
+    assert.equal(accepted.status,303);
+    const after=await(await request(accepted.headers.get('location'))).text();
+    assert.ok(!after.includes('Vous avez envie'));
+    assert.ok(after.includes('birthday-scene--rendezvous'));
+    assert.ok(after.includes('2027-05-22'));
+    console.log('ANNIVERSAIRE_PROPOSITION_ACCEPTEE');
+  }
+  if(slug==='joyeuses-fetes'){
+    const response=await(await request(draft+'/conversation',JSON.stringify({step:'family',message:'Nous avons décoré le sapin avec nos enfants Hugo et Lou. Hugo a six ans et Lou a un an.',history:[]}),true)).json();
+    assert.ok(response.patch.familyStory);
+    assert.doesNotMatch(response.patch.familyStory,/premier Noël/i);
+    console.log('NOEL_RECIT_VERIFIE');
+  }
   if(slug!=='billet-doux')continue;
   const post=async(path,body)=>(await request(draft+path,JSON.stringify(body),true)).json();
   const turn=await post('/conversation',{step:'opening',message:'Pour mon amour, notre banc bleu près du lac. Je veux lui dire que je choisirais encore de m’asseoir à côté de lui.',history:[]});

@@ -11,7 +11,7 @@ import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, po
 
 import { templates } from './selfserve-catalogue.mjs';
 import {occasions,renderOccasion} from './occasion-designs.mjs';
-import {occasionTurn,photoDirection,detailSteps,initialQuestion} from './occasion-guide.mjs';
+import {occasionTurn,proposeBirthdayRewrite,photoDirection,detailSteps,initialQuestion} from './occasion-guide.mjs';
 import {cleanArt, artFields} from './fetes-art.mjs';
 
 const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:2,fields:32,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
@@ -80,7 +80,7 @@ async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl 
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css"><script defer src="/assets/mys-selfserve.js?v=20261204-occasions"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css"><script defer src="/assets/mys-selfserve.js?v=20261204-livre"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -433,7 +433,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   router.get(`${route}/apercu`,async(req,res)=>{
     const d=await claim(req,await owned(db,req,req.params.id));
     const t=info(d), path=pathTo(d.id), p=await getPurchase(d);
-    const c=d.paid_at&&p ? p.snapshot : d.contents;
+    const c=d.paid_at&&p ? {...p.snapshot,fetesBook:p.snapshot?.fetesBook===true,birthdayBook:p.snapshot?.birthdayBook===true} : d.contents;
     const classic = d.paid_at ? p?.snapshot?.designVersion!=='cinema' : classicFor(req);
     const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null,false,classic);
     let proceed='';
@@ -452,7 +452,34 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         proceed='<p>Le paiement est fermé dans cet environnement. Votre brouillon reste disponible.</p>';
       }
     }
-    showPrivate(res,'Votre aperçu privé',`<div class="mys-full-preview" aria-label="Votre création en entier">${preview}</div>`+panel('Avant de publier',`<p>${btn('Revenir à ma création',path,true)}</p>${proceed}`),req.user,d.template);
+    const revise=d.template==='confettis'&&!d.paid_at&&d.payment_status!=='pending'&&modeFor(req)==='openai'&&(c.message||c.story)
+      ? post(path+'/reecrire',hidden('revision',d.revision)+submit('Me proposer un nouveau texte',true),'data-mys-rewrite') : '';
+    showPrivate(res,'Votre aperçu privé',`<div class="mys-full-preview" aria-label="Votre création en entier">${preview}</div>`+revise+panel('Avant de publier',`<p>${btn('Revenir à ma création',path,true)}</p>${proceed}`),req.user,d.template);
+  });
+  const rewriteProof=(d,proposal)=>mac(config.secret,`rewrite:${d.id}:${d.revision}:${proposal}`);
+  const canRewrite=(d,revision)=>assert(d.template==='confettis' && !d.paid_at && d.payment_status!=='pending' && Number(revision)===d.revision,409,'Le brouillon a changé. Rouvrez l’aperçu.');
+  router.post(`${route}/reecrire`,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    canRewrite(d,req.body.revision);
+    assert(modeFor(req)==='openai',404,'Le guide est momentanément indisponible.');
+    await limited(db,req,config,'birthday-rewrite',12,3600,d.id);
+    const patch=await proposeBirthdayRewrite(d.contents);
+    const path=pathTo(d.id);
+    const candidate={...d.contents,...patch};
+    const preview=await renderPreview(d.template,candidate,d.has_photo?path+'/photo.webp':null,true,d.has_venue_photo?path+'/lieu.webp':null);
+    const proposal=JSON.stringify(patch);
+    const accept=post(path+'/accepter-texte',hidden('revision',d.revision)+hidden('proposition',proposal)+hidden('preuve',rewriteProof(d,proposal))+submit('Garder ce nouveau texte'));
+    showPrivate(res,'Votre nouvelle proposition',preview+panel('Ce texte vous ressemble ?',accept+btn('Conserver mon texte actuel',path+'/apercu',true)),req.user,d.template);
+  });
+  router.post(`${route}/accepter-texte`,async(req,res)=>{
+    await db.transaction(async tx=>{
+      const d=await owned(tx,req,req.params.id,true);
+      canRewrite(d,req.body.revision);
+      const proposal=req.body.proposition;
+      assert(typeof proposal==='string'&&proposal.length<12000&&sameToken(req.body.preuve,rewriteProof(d,proposal)),400,'Proposition non reconnue.');
+      await tx.query('update selfserve_drafts set contents=contents || $2::jsonb,revision=revision+1,updated_at=now() where id=$1',[d.id,proposal]);
+    });
+    res.redirect(303,pathTo(req.params.id)+'/apercu');
   });
   router.post(`${route}/identification`,async(req,res)=>{
     const d=await owned(db,req,req.params.id);
@@ -499,7 +526,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       const created=await one(tx,`insert into orders(customer_id,product_id,product_name,category,amount,buyer_email,client_name,source,
         terms_version,terms_accepted_at,checkout_key,publication_months) values($1,$2,$3,$4,$5,$6,$7,'checkout',$8,now(),$9,$10) returning *`,
         [customer.id,t.product,t.name,t.category,t.amount,email,d.contents.signature||email,config.termsVersion,randomUUID(),months]);
-      const design = d.template==='joyeuses-fetes'&&!classicFor(req) ? {designVersion:'cinema',decorHeading:d.contents.decorHeading??'',festiveMoments:true,immersiveEdition:true} : {};
+      const design = d.template==='joyeuses-fetes'&&!classicFor(req) ? {designVersion:'cinema',fetesBook:true,decorHeading:d.contents.decorHeading??'',festiveMoments:true,immersiveEdition:true} : d.template==='confettis'?{birthdayBook:true}:{};
       await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
         select $1,id,contents || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
       await tx.query('update selfserve_drafts set current_order_id=$2,claim_email=null,updated_at=now() where id=$1',[d.id,created.id]);
@@ -594,7 +621,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   router.get('/i/:key',async(req,res)=>{
     const p=await livePurchase(req.params.key);
     privatePage(res);
-    const contents={...p.snapshot,photoUrl:p.has_photo?`${publicTo(p.public_key)}/photo.webp`:null,venuePhotoUrl:p.has_venue_photo?`${publicTo(p.public_key)}/${photoTwoName(p.template)}`:null};
+    const contents={...p.snapshot,fetesBook:p.snapshot?.fetesBook===true,birthdayBook:p.snapshot?.birthdayBook===true,photoUrl:p.has_photo?`${publicTo(p.public_key)}/photo.webp`:null,venuePhotoUrl:p.has_venue_photo?`${publicTo(p.public_key)}/${photoTwoName(p.template)}`:null};
     res.set('Referrer-Policy','no-referrer').type('html').send(shell(p.template==='joyeuses-fetes'?'Vos vœux de Noël':'Votre faire-part',await renderDesign(p.template,contents,p.snapshot?.designVersion!=='cinema'),p.template,{immersive:true,wide:true}));
   });
 }
