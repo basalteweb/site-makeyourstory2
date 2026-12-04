@@ -132,6 +132,9 @@ export async function createApp(config = configFrom(), { stripeClient } = {}) {
         </div>
         <div class="hero-meta"><span>Aperçu privé</span><span>Sans carte pour créer</span><span>Lien et QR code après publication</span></div>`);
     }
+    if (config.selfserveEnabled && path === 'index.html') {
+      doc = doc.replace(/(<a\s+class="(?:nav-cta|mobile-primary)"\s+href=")[^"]+(")/g,'$1/creer/$2');
+    }
     if (!path.startsWith('stories/demo')) {
       doc = doc.replace(/(<nav\b[^>]*\bclass="main-nav"[^>]*>.*?)(<\/nav>)/s,'$1<a href="/espace/">Mon espace</a>$2')
         .replace(/(<div\b[^>]*\bdata-mobile-menu[^>]*>.*?)(<\/div>)/s,'$1<a href="/espace/">Mon espace</a>$2');

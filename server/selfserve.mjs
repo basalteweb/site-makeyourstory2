@@ -241,7 +241,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         proceed=post(`${path}/payer`,hidden('validation',stamped(d,months))+
           `<p>Publication pendant ${months} mois · ${e(euro(t.amount))} TTC.</p>`+
           check('J’ai validé l’aperçu et j’accepte les <a href="/cgv.html" target="_blank" rel="noopener">conditions générales de vente</a>.','terms',false,'required')+
-          submit('Publier mon faire-part avec Stripe'));
+          submit(`Payer ${euro(t.amount)} TTC et publier`));
       } else if(!d.owner_id&&req.user) {
         proceed=post(`${path}/rattacher`,submit('Rattacher à mon compte'));
       } else if(!d.owner_id) {
