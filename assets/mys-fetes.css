@@ -208,3 +208,43 @@
 @media(prefers-reduced-motion:no-preference){
   .mf-immersive-edition .mf-cinema-shot--illustrated .mf-nightlights i{animation:mf-shimmer 3.2s var(--t) ease-in-out 2 alternate both}
 }
+
+/* Each art direction is a composed scene with coherent color and pacing. */
+.mf-world-lumieres{--mf-gold:#d0def5;--mf-ivory:#f6f7fd;--mf-line:#a2b9dc72;--mf-pine:#121d34}
+.mf-immersive-edition.mf-world-lumieres .mf-cinema-shot--illustrated{
+  background:
+    radial-gradient(ellipse at 68% 28%,#637bba66,transparent 58%),
+    linear-gradient(90deg,#0c1327 2%,#122240b5 49%,#1b2b4d44 100%),
+    url("/assets/mys-fetes-decor.webp") center/cover no-repeat,#131d32;
+  place-items:center;
+}
+.mf-immersive-edition.mf-world-lumieres .mf-cinema-shot--illustrated .mf-copy{text-align:center}
+.mf-immersive-edition.mf-world-lumieres .mf-cinema-shot--illustrated :is(.mf-message,.mf-signature,.mf-open,.mf-rule,.mf-seal){margin-inline:auto}
+.mf-immersive-edition.mf-world-lumieres .mf-memory:not(.mf-memory--has-photo){background:radial-gradient(ellipse at 85% 12%,#42588166,transparent 62%),#151f32}
+.mf-world-lumieres :is(.mf-cinema,.mf-ending,.mf-footer){background-color:#141e31}
+.mf-world-lumieres :is(.mf-kicker,.mf-opening-kicker,.mf-nightlights){color:#d1dff8}
+.mf-world-lumieres .mf-cinema-closed-label{background-image:radial-gradient(ellipse at 43% 35%,#50689d84,transparent 72%),linear-gradient(180deg,#0f1f3b4d,#101828c7),url("/assets/mys-fetes-decor.webp")}
+.mf-world-lumieres .mf-title{color:#f4f7ff}
+
+.mf-world-atelier{--mf-gold:#f3cb84;--mf-line:#dfad7766;--mf-pine:#301b21}
+.mf-immersive-edition.mf-world-atelier .mf-cinema-shot--illustrated{
+  background:linear-gradient(90deg,#3b2111e8,#2d172294 50%,#11182742),
+    url("/assets/mys-fetes-atelier.webp") 70% center/cover no-repeat,#351d22;
+  place-items:center end;
+}
+.mf-immersive-edition.mf-world-atelier .mf-cinema-shot--illustrated .mf-copy{
+  padding:clamp(20px,4cqw,42px);border:1px solid #eac08a7a;border-radius:4px;
+  background:linear-gradient(145deg,#321a1ee0,#221a25f3);box-shadow:0 12px 45px #150c1170;
+}
+.mf-world-atelier .mf-cinema-closed-label{background-image:radial-gradient(ellipse at 49% 45%,#913b335c,transparent 65%),linear-gradient(180deg,#3a1c2994,#210f22d1),url("/assets/mys-fetes-atelier.webp")}
+.mf-world-atelier :is(.mf-cinema,.mf-ending,.mf-footer){background-color:#2a1820}
+.mf-immersive-edition.mf-world-atelier .mf-memory:not(.mf-memory--has-photo){background:radial-gradient(ellipse at 74% 10%,#8d58453d,transparent 62%),#291a22}
+
+.mf-immersive-edition.mf-pace-conte .mf-memory:not(.mf-memory--has-photo){padding-block:clamp(52px,9cqw,110px)}
+.mf-immersive-edition.mf-pace-intime .mf-memory:not(.mf-memory--has-photo){padding-block:clamp(34px,6cqw,70px)}
+@container(max-width:650px){
+  .mf-immersive-edition.mf-world-atelier .mf-cinema-shot--illustrated{place-items:end center;background:
+    linear-gradient(180deg,#301a2273,#28162209 20%,#2d1a26d9 61%,#2d1a26),
+    url("/assets/mys-fetes-atelier.webp") 35% top/auto 74% no-repeat,#2d1a26}
+  .mf-immersive-edition.mf-world-lumieres .mf-cinema-shot--illustrated{place-items:end center;padding-top:clamp(140px,48cqw,220px)}
+}

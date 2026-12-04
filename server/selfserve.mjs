@@ -10,8 +10,9 @@ import { storyMode, storySteps, storyTurnInput, storyTurn } from './story-dialog
 import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, post, submit } from './ui.mjs';
 
 import { templates } from './selfserve-catalogue.mjs';
+import {cleanArt, artFields} from './fetes-art.mjs';
 
-const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:2,fields:18,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
+const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:2,fields:23,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
 async function cleanPhoto(file) {
   if(!file) return null;
   let converted;
@@ -39,8 +40,8 @@ const fields = (data, template) => ({
   ...(template==='eternite' ? {
     story:value(data.story,1600), program:value(data.program,1400), address:value(data.address,220), details:value(data.details,1200)
   } : template==='joyeuses-fetes'?{
-    audience:['mes amis','ma famille'].includes(data.audience)?data.audience:'', familyHeading:value(data.familyHeading,64), familyStory:value(data.familyStory,600), decorHeading:value(data.decorHeading,64), decorStory:value(data.decorStory,550),
-    elvesNote:value(data.elvesNote,700), santaNote:value(data.santaNote,850)
+    ...cleanArt(data), audience:['mes amis','ma famille'].includes(data.audience)?data.audience:'', familyHeading:value(data.familyHeading,64), familyStory:value(data.familyStory,600), decorHeading:value(data.decorHeading,64), decorStory:value(data.decorStory,550),
+    elvesNote:value(data.elvesNote,700), santaNote:value(data.santaNote,850), ending:value(data.ending,150)
   } : {})
 });
 export function pruneSelfserveDrafts(db) {
@@ -63,7 +64,7 @@ async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl 
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-noel-compose"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-direction-noel"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -325,13 +326,14 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +mediaRemoval('photo','retirer_photo','Retirer la photo actuelle',d.has_photo)
       +(t.category==='mariage'?'<label class="px-field"><span>Le lieu de la cérémonie (facultatif)</span><small>Église, mairie ou domaine : une photo horizontale avec le lieu bien visible. 8 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>'
         +mediaRemoval('venue_photo','retirer_venue_photo','Retirer la photo du lieu',d.has_venue_photo):
-        hidden('audience',c.audience||'')+'<details class="mys-studio-sections" open><summary>Votre Noël en deux chapitres (facultatif)</summary>'
+        hidden('audience',c.audience||'')+artFields.map(key=>hidden(key,c[key]||'')).join('')+'<details class="mys-studio-sections" open><summary>Votre Noël en deux chapitres (facultatif)</summary>'
          +field('Titre du premier chapitre (facultatif)','familyHeading',c.familyHeading,'text','maxlength="64" placeholder="Ceux qui comptent"')
         +area('Un détail qui vous ressemble','familyStory',c.familyStory,'maxlength="600" spellcheck="true" rows="4" placeholder="Une tradition que vous préparez ou un souvenir que vous souhaitez partager…"')
         +'<label class="px-field"><span>Votre décor de Noël (facultatif)</span><small>Sapin, table, lumières de la maison ou une décoration qui a une histoire. 8 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>'
         +mediaRemoval('venue_photo','retirer_venue_photo','Retirer la photo des décorations',d.has_venue_photo)
         +field('Titre du deuxième chapitre (facultatif)','decorHeading',c.decorHeading,'text','maxlength="64" placeholder="Un instant de Noël"')
         +area('Un mot pour votre deuxième chapitre','decorStory',c.decorStory,'maxlength="550" spellcheck="true" rows="4" placeholder="La tradition derrière cette photo, si vous le souhaitez… "')
+        +field('Dernière phrase (facultative)','ending',c.ending,'text','maxlength="150"')
         +'</details>'+festiveLetters(c))
       +(t.category==='mariage'?'<details class="mys-studio-sections" open><summary>Chapitres de votre invitation (facultatifs)</summary>'
         +'<p>Ajoutez les chapitres utiles à vos invités. Les rubriques laissées vides n’apparaîtront pas.</p>'
@@ -360,7 +362,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const d=await owned(db,req,req.params.id);
     assert(d.template==='joyeuses-fetes',404,'Ce guide ne concerne pas ce modèle.');
     assert(!d.paid_at&&d.payment_status!=='pending',409,'Le brouillon n’est plus modifiable.');
-    const data=storyTurnInput(req.body,d.contents);
+    const data=storyTurnInput(req.body,d.contents,{photo:d.has_photo,secondPhoto:d.has_venue_photo});
     await limited(db,req,config,'story-dialogue-ip',70,3600);
     await limited(db,req,config,'story-dialogue-draft',26,3600,d.id);
     if(config.live)await limited(db,req,config,'story-dialogue-overall',120,86400,'all');

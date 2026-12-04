@@ -122,5 +122,25 @@ test('la composition finale reçoit ensemble les deux détails mais ne touche pa
    return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{title:'D’une étoile à l’autre',message:'Entre les lumières de la place et l’étoile qu’on garde pour Mamie, décembre nous rapproche.',familyStory:'Nous avons posé l’étoile.',elvesNote:'Modification interdite'}})}]}]})};
  };
  const result=await storyTurn(storyTurnInput({step:'finale',message:'Composer la carte',eligible:['title','message','familyStory','elvesNote','signature']},current),{env,fetchImpl});
- assert.deepEqual(result.patch,{title:'D’une étoile à l’autre',message:'Entre les lumières de la place et l’étoile qu’on garde pour Mamie, décembre nous rapproche.'});
+ assert.equal(result.patch.title,'D’une étoile à l’autre');
+ assert.match(result.patch.message,/décembre nous rapproche/);
+ assert.equal(result.patch.familyStory,undefined);
+ assert.equal(result.patch.elvesNote,undefined);
+});
+test('la direction choisit un monde, un placement de photo et un rythme sans demander d’image à OpenAI',async()=>{
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test-model'};
+ const state={message:'Vivement nos prochaines sorties.',decorStory:'Nous avons vu les illuminations.',photoUrl:'/privé/image.webp'};
+ const choice={artWorld:'lumieres',artLayout:'album',artPace:'intime',artOrder:'lumieres'};
+ const fetchImpl=async(_,req)=>{
+   const body=JSON.parse(req.body);
+   assert.doesNotMatch(body.input,/privé|image.webp/);
+   assert.match(body.input,/"photo":true/);
+   assert.deepEqual(body.text.format.schema.properties.direction.properties.artWorld.enum,['reveillon','lumieres','atelier']);
+   return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{},direction:choice})}]}]})};
+ };
+ const raw={step:'finale',message:'Composer la carte',eligible:[]};
+ const result=await storyTurn(storyTurnInput(raw,state,{photo:true}),{env,fetchImpl});
+ assert.deepEqual(result.patch,choice);
+ const fallback=await storyTurn(storyTurnInput(raw,state),{env,fetchImpl:async()=>{throw new Error('test réseau');}});
+ assert.deepEqual(fallback.patch,{artWorld:'lumieres',artLayout:'illustration',artPace:'intime',artOrder:'souvenirs'});
 });

@@ -325,8 +325,11 @@ if(storyGuide&&form){
         .map(([key])=>key).filter(key=>['title','message','familyHeading','familyStory','decorHeading','decorStory'].includes(key));
       const title=form.elements.namedItem('title');
       if(title?.value==='Joyeuses fêtes'&&eligible.some(k=>k==='familyStory'||k==='decorStory')&&!eligible.includes('title'))eligible.push('title');
-      if(eligible.some(k=>k==='familyStory'||k==='decorStory')){
-        const before=new Map(eligible.map(key=>[key,form.elements.namedItem(key)?.value]));
+      const ending=form.elements.namedItem('ending');
+      if(ending&&!ending.value&&eligible.some(k=>k==='familyStory'||k==='decorStory'))eligible.push('ending');
+      if(guidedWrites.size||['message','familyStory','decorStory','elvesNote','santaNote'].some(k=>form.elements.namedItem(k)?.value.trim())){
+        const artFields=['artWorld','artLayout','artPace','artOrder'];
+        const before=new Map([...eligible,...artFields].map(key=>[key,form.elements.namedItem(key)?.value]));
         try{
           const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},
             body:JSON.stringify({step:'finale',message:'Composer la carte',eligible,history:history.filter(item=>item.role==='user'&&item.step!=='letters').slice(-6)})});
