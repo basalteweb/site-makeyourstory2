@@ -237,6 +237,11 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
 
   const hpHtml=await (await expectStatus(await anon('/i/'+hp.public_key),200)).text();
   assert.match(hpHtml,/Ma lettre du pôle Nord/);
+  assert.match(hpHtml,/mf-cinema-toggle/);
+  await db.query("update selfserve_purchases set snapshot=snapshot-'designVersion' where public_key=$1",[hp.public_key]);
+  const legacyHoliday=await (await expectStatus(await anon('/i/'+hp.public_key),200)).text();
+  assert.match(legacyHoliday,/Ma lettre du pôle Nord/);
+  assert.doesNotMatch(legacyHoliday,/mf-cinema-toggle/);
   assert.doesNotMatch(hpHtml,/mys-preview-imprint|Le mot des lutins farceurs/);
   await expectStatus(await anon('/i/'+hp.public_key+'/decor.webp'),200);
   await expectStatus(await anon(holiday+'/qr.png'),404);

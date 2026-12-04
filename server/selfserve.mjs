@@ -161,7 +161,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         <button type="button" class="button button--ghost" data-mys-guide-photo="venue_photo">Photo de votre Noël</button></div>
       </details>
       <div class="mys-guide-preview-row"><a href="${path}/apercu" data-mys-open-full>Voir toute ma création <span aria-hidden="true">↓</span></a><span>Aperçu gratuit</span></div>
-      ${mode==='openai'?'<details class="mys-guide-privacy"><summary>Ce que reçoit le guide IA</summary><p>Le texte de votre échange et les textes de votre brouillon, pas vos photos. N’indiquez pas d’informations sensibles.</p></details>':''}
+      ${mode==='openai'?'<p class="mys-guide-note">Guide facultatif. En choisissant « Envoyer au guide », vos textes sont traités par OpenAI pour vous proposer une formulation. Vos photos ne lui sont pas envoyées. <a href="/confidentialite.html#guide-ia">En savoir plus</a>.</p>':''}
       <p class="mys-guide-note" role="status" data-mys-guide-status></p>
       <noscript><p>Le dialogue interactif nécessite JavaScript. Le studio manuel et l’aperçu restent disponibles.</p></noscript>
     </section>`;
@@ -355,7 +355,8 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const d=await claim(req,await owned(db,req,req.params.id));
     const t=info(d), path=pathTo(d.id), p=await getPurchase(d);
     const c=d.paid_at&&p ? p.snapshot : d.contents;
-    const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null,false,d.paid_at||classicFor(req));
+    const classic = d.paid_at ? p?.snapshot?.designVersion!=='cinema' : classicFor(req);
+    const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null,false,classic);
     let proceed='';
     if(!d.paid_at&&c.title) {
       if(d.template==='joyeuses-fetes'&&inPilot(req)) {
@@ -419,8 +420,9 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       const created=await one(tx,`insert into orders(customer_id,product_id,product_name,category,amount,buyer_email,client_name,source,
         terms_version,terms_accepted_at,checkout_key,publication_months) values($1,$2,$3,$4,$5,$6,$7,'checkout',$8,now(),$9,$10) returning *`,
         [customer.id,t.product,t.name,t.category,t.amount,email,d.contents.signature||email,config.termsVersion,randomUUID(),months]);
+      const design = d.template==='joyeuses-fetes'&&!classicFor(req) ? {designVersion:'cinema'} : {};
       await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
-        select $1,id,contents,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id]);
+        select $1,id,contents || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
       await tx.query('update selfserve_drafts set current_order_id=$2,claim_email=null,updated_at=now() where id=$1',[d.id,created.id]);
       await addHistory(tx,created.id,'checkout','Aperçu privé validé avant ouverture de Stripe');
       return created;
@@ -514,6 +516,6 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const p=await livePurchase(req.params.key);
     privatePage(res);
     const contents={...p.snapshot,photoUrl:p.has_photo?`${publicTo(p.public_key)}/photo.webp`:null,venuePhotoUrl:p.has_venue_photo?`${publicTo(p.public_key)}/${photoTwoName(p.template)}`:null};
-    res.set('Referrer-Policy','no-referrer').type('html').send(shell(p.template==='joyeuses-fetes'?'Vos vœux de Noël':'Votre faire-part',await renderDesign(p.template,contents,true),p.template,{immersive:true,wide:true}));
+    res.set('Referrer-Policy','no-referrer').type('html').send(shell(p.template==='joyeuses-fetes'?'Vos vœux de Noël':'Votre faire-part',await renderDesign(p.template,contents,p.snapshot?.designVersion!=='cinema'),p.template,{immersive:true,wide:true}));
   });
 }
