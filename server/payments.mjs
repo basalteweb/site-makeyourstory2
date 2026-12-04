@@ -218,6 +218,29 @@ export function stripePayments(db, config, testClient) {
     });
   }
 
+  // Recovery if the buyer has returned before the asynchronous Stripe event.
+  // Never rely on the browser for the Stripe reference, amount or payment status.
+  async function verifySelfserve(orderId, ownerId) {
+    if (!stripe || !config.selfserveAvailable) return;
+    const ownerOrder = (lock = '') => `select o.* from orders o
+      join selfserve_purchases p on p.order_id=o.id
+      join selfserve_drafts d on d.id=p.draft_id and d.current_order_id=o.id
+      where o.id=$1 and d.owner_id=$2 and o.customer_id=$2 and o.source='checkout' ${lock}`;
+    const order = await one(db, ownerOrder(), [orderId,ownerId]);
+    if (!order?.stripe_session_id || order.paid_at || order.payment_status !== 'pending') return;
+    const session = await getSession(order.stripe_session_id);
+    if (session.status !== 'complete' || session.payment_status !== 'paid') return;
+    assert(session.client_reference_id===order.id && session.metadata?.order_id===order.id &&
+      session.metadata.integration===integration,422,'La référence de paiement ne correspond pas à cette création.');
+    const state = await snapshot(session,session.payment_intent,'stripe_checkout_verified');
+    if (!state.captured) return;
+    await db.transaction(async(tx)=>{
+      const current = await one(tx,ownerOrder('for update of o'),[orderId,ownerId]);
+      if (!current || current.paid_at || current.payment_status !== 'pending' || current.stripe_session_id!==session.id) return;
+      await apply(tx,current,state,'stripe_checkout_verified');
+    });
+  }
+
   async function abandon(order) {
     assert(stripe, 503, 'Stripe est momentanément indisponible.');
     if (!order.stripe_session_id && order.payment_status === 'abandoned') return;
@@ -227,5 +250,5 @@ export function stripePayments(db, config, testClient) {
     else assert(session.status === 'expired', 409, 'Le paiement a déjà été transmis à Stripe.');
     await db.query("update orders set payment_status='abandoned' where id=$1 and paid_at is null", [order.id]);
   }
-  return { begin, webhook, syncExisting, abandon, professional };
+  return { begin, webhook, syncExisting, verifySelfserve, abandon, professional };
 }

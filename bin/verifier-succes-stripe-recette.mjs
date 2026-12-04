@@ -18,7 +18,7 @@ const db=await openDatabase(cfg);
 const stripe=new Stripe(cfg.stripeKey,{timeout:15000,maxNetworkRetries:1});
 assert.equal(cfg.stripeWebhookSecret?.startsWith('whsec_'),true);
 const command=process.argv[2];
-assert.ok(['ouvrir','verifier','annuler','afficher'].includes(command));
+assert.ok(['ouvrir','verifier','annuler','afficher','retour'].includes(command));
 const file='/tmp/mys-recette-success.json';
 let draft, stripeSession, preserve=false;
 const jar=new Map();
@@ -55,6 +55,10 @@ try {
       assert.equal(session.status,'complete');
       assert.equal(session.payment_status,'paid');
       assert.equal(session.amount_total,990);
+      if(command==='retour') {
+        await status(await request(draft+'/verifier-paiement',{}),303);
+        await status(await request(draft+'/verifier-paiement',{}),303);
+      } else {
       let event;
       for await (const e of stripe.events.list({type:'checkout.session.completed',created:{gte:session.created},limit:20}))
         if(e.data.object.id===stripeSession){event=e;break;}
@@ -65,6 +69,7 @@ try {
       // API under the test listener's signature, not into the live endpoint.
       const sig=stripe.webhooks.generateTestHeaderString({payload:body,secret:cfg.stripeWebhookSecret});
       for(let i=0;i<2;i++)await status(await fetch(cfg.origin+'/webhooks/stripe',{method:'POST',headers:{'Content-Type':'application/json','Stripe-Signature':sig},body}),200);
+      }
       const screen=await (await status(await request(draft),200)).text();
       assert.match(screen,/Votre création est publiée/);
       const publicLink=screen.match(/value="([^"]+)" data-mys-public-link/)?.[1];
@@ -77,7 +82,7 @@ try {
       assert.ok(published.includes(saved.personal));
       assert.ok(!published.includes('Aperçu privé · MakeYourStory'));
       await unlink(file);
-      console.log('STRIPE_SUCCES_RECETTE : paiement confirmé en mode test, événement Stripe relayé et accepté deux fois, lien public et QR disponibles.');
+      console.log('STRIPE_SUCCES_RECETTE : paiement confirmé en mode test, lien public sans compte et QR disponibles.');
     }
   } else {
   const personal='Recette interne '+randomUUID().slice(0,8);

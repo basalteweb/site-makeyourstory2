@@ -197,7 +197,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +submit('Enregistrer et voir mon aperçu'),'enctype="multipart/form-data" data-mys-draft-form');
     const paymentWaiting=locked && req.query.paiement==='confirmation' && d.owner_id===req.user?.id;
     const editPanel=panel('Votre brouillon est privé',`<p>${e(euro(t.amount))} TTC uniquement au moment de publier. Aucun paiement demandé pour créer ou prévisualiser.</p>
-      ${paymentWaiting?`<p role="status" data-mys-payment-poll="${path}/paiement-etat">Vérification du paiement… Votre lien et votre QR code apparaîtront après confirmation de Stripe.</p><p>${btn('Actualiser',path+'?paiement=confirmation',true)}</p>`:''}
+      ${paymentWaiting?`<p role="status" data-mys-payment-poll="${path}/paiement-etat">Vérification du paiement… Votre lien et votre QR code apparaîtront après confirmation de Stripe.</p><p>${btn('Actualiser',path+'?paiement=confirmation',true)}</p>${post(path+'/verifier-paiement',submit('Vérifier auprès de Stripe',true))}`:''}
       ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours.</p>':edit}<p>${preview}</p>
       ${locked&&!paymentWaiting?post(`${path}/annuler`,submit('Annuler cette tentative',true)):''}`);
     const draftPhoto=d.has_photo?`${path}/photo.webp`:null;
@@ -304,6 +304,13 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     assert(d.owner_id===req.user.id && !d.paid_at && d.current_order_id,409,'Aucune tentative ouverte.');
     await stripe.abandon(assert(await one(db,'select * from orders where id=$1',[d.current_order_id]),404,'Tentative introuvable.'));
     res.redirect(303,pathTo(d.id));
+  });
+  router.post(`${route}/verifier-paiement`,auth.require,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    assert(d.owner_id===req.user.id && d.current_order_id,404,'Création introuvable.');
+    await limited(db,req,config,'selfserve_verif_stripe',5,60,req.user.id);
+    await stripe.verifySelfserve(d.current_order_id,req.user.id);
+    res.redirect(303,pathTo(d.id)+'?paiement=confirmation');
   });
   router.get(`${route}/paiement-etat`,auth.require,async(req,res)=>{
     const d=await owned(db,req,req.params.id);
