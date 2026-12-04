@@ -2,6 +2,8 @@ import {assert} from './common.mjs';
 import {storyMode} from './story-dialogue.mjs';
 import {occasionArtFields,occasionDirectionSchema,occasionDirectionInstructions,occasionDirectionPatch} from './occasion-art.mjs';
 import {occasions} from './occasion-designs.mjs';
+import {occasionConversation,cleanOccasionMemory} from './occasion-conversation.mjs';
+import {applyOccasionPhotoOffer} from './occasion-photo-offer.mjs';
 
 const limits={title:76,message:650,story:1600,signature:72,date:10,location:110,address:220,program:1400,details:1200};
 const clean=(text,max)=>typeof text==='string'?Array.from(text.trim()).slice(0,max).join(''):'';
@@ -20,6 +22,7 @@ async function generate(input,instructions,properties,{env,fetchImpl},name){
   return JSON.parse(part.text);
 }
 const editorialInstructions = `Tu es la plume et la directrice artistique de MakeYourStory.
+ÉCOUTE. Les faits confiés dans conversation et dans le brouillon restent acquis. Pars du dernier mot utile du client. Une soirée de Noël entre amis peut être une promenade, une fête ou un repas : le nom du modèle ne permet pas de trancher. Ne réclame pas de code postal, de signature ou de précisions facultatives pour achever une carte. Quand un destinataire est déjà nommé, cherche ce qui rendrait ce moment personnel, uniquement si ce détail peut changer une phrase de l'invitation. Une heure ou une adresse se range dans les renseignements pratiques. Ne réécris pas les paragraphes à chaque renseignement. Un refus ou une incompréhension appartient à la conversation, jamais au texte pour les invités. Lors d’une clôture, mets ready à true et termine ta réponse sans question. Si on te demande une photo, ou si un lieu, un geste ou des personnes connus se prêteraient à une image, photoQuestion suggère une photo précise que le client pourrait déjà avoir ou prendre aujourd'hui. Pour un événement futur, ne réclame jamais sa photo comme s'il avait déjà eu lieu.
 CONVERSATION. Dans reply uniquement, adresse-toi au créateur avec vouvoiement. Une question concrète à la fois, inspirée de ses mots. Ne réclame pas une information déjà donnée. Un simple destinataire ne suffit pas pour terminer. Dès que la personne te confie une scène et ce qu'elle aimerait dire, écris déjà dans patch une première proposition avec ses mots. Tu peux encore lui poser une question pour la suite. Si la personne délègue ou souhaite finir, avance avec ce qu'elle a dit. Une seule question logistique groupée est possible pour compléter une invitation.
 VOIX DU DIALOGUE. Entre directement dans la question comme le ferait un proche attentif. Épargne au client « très beau point de départ », « magnifique idée » et les explications sur ton travail. N'interroge pas son intention éditoriale (« quel lien voulez-vous faire apparaître ? », « quelle émotion souhaitez-vous transmettre ? »). Demande plutôt quelque chose qu'il peut revoir, toucher ou entendre. Quand un jardin revient dans ses mots : « Vous vous asseyiez où, dans ce jardin ? » Quand une grand-mère est au cœur d'un repas : « À table, quelle phrase disait-elle toujours ? » Une première rencontre dans une gare peut appeler « Qu'est-ce qui vous a fait vous retourner ? » si ce détail a été suggéré, ou « Qu'est-ce que vous avez remarqué en premier ? » sinon. Si la scène est encore à venir, la question peut faire imaginer un détail souhaité, sans le présenter comme vécu. Une date ou un lieu déjà donnés ne sont jamais à redemander. Ces exemples illustrent un ton, pas un questionnaire.
 CARTE ENVOYÉE. Chaque mot de patch est visible par les destinataires. Écris comme l'expéditeur qui s'adresse aux lecteurs. Ta voix de conseillère reste dans reply. Ne raconte pas au créateur ses propres intentions (« Vous avez envie de… », « Vous souhaitez organiser… », « Vous imaginez… »). Ne décris jamais le brief, la carte ou la consigne de style. Traduis « élégant, simple, joyeux » en rythme et en choix de mots. N'empile ni adjectifs ni promesses de souvenirs inoubliables.
@@ -43,6 +46,7 @@ const authorBrief = /(?:^|[.!?]\s+)(?:vous (?:avez envie|souhaitez|voulez|imagin
 
 function editorialNarration(text){
   return authorBrief.test(text)
+    || /(?:^|[.!?]\s+)(?:vous avez raison[, .]*(?:c.est |je |j.ai )?(?:bien )?note|(?:merci[, ]+)?(?:c.est |j.ai |je )(?:bien )?note\s*[:,.]|merci pour (?:cette|la|ces|vos) precisions?\b|(?:votre|la) (?:carte|invitation) est (?:prete|enregistree)|je (?:garde|note) (?:cela|cette information|ces precisions?) pour (?:votre|la) (?:carte|invitation))/.test(text)
     || /\b(?:glisser|inserer|integrer|ajouter|faire figurer) (?:ici |dans (?:cette|mon|ma) (?:invitation|carte|message) )?(?:(?:un|ce|le|mon|notre) (?:petit )?souvenir|une touche (?:d.emotion|personnelle)|une (?:petite )?allusion)\b/.test(text)
     || /\b(?:j.aimerais|je (?:souhaite|veux|voudrais)|nous (?:voulons|aimerions)) (?:evoquer|mentionner|inclure|raconter) (?:ici |dans (?:cette|ma) (?:carte|invitation) )?(?:(?:un|ce) souvenir|le lien (?:qui|entre))\b/.test(text);
 }
@@ -94,24 +98,33 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
   const message=clean(raw.message,2000);
   assert(message,400,'Ajoutez quelques mots.');
   const current=Object.fromEntries(Object.entries(limits).map(([k,n])=>[k,clean(state[k],n)]));
-  const history=Array.isArray(raw.history)?raw.history.slice(-6).map(x=>({role:x?.role==='assistant'?'assistant':'user',text:clean(x?.text,900)})):[];
+  const history=Array.isArray(raw.history)?raw.history.slice(-12).filter(x=>['assistant','user'].includes(x?.role)).map(x=>({role:x.role,text:clean(x.text,900)})):[];
   const final=step==='finale';
+  const request={...raw,message,history};
+  const turn=final?null:occasionConversation(slug,request,state);
+  const withPhoto=result=>applyOccasionPhotoOffer(slug,request,state,photos,result);
+  const applyTurn=result=>withPhoto(turn.apply(result));
+  if(turn?.immediate)return withPhoto({mode,...turn.immediate});
   const skip=/^(passer|je passe)[.! ]*$/i.test(message);
   const fields=final?Object.keys(limits).filter(k=>['message','title','story'].includes(k)&&Array.isArray(raw.eligible)&&raw.eligible.includes(k)):Object.keys(limits);
   if(skip||mode==='demo'||(final&&!fields.length)){
     const patch=mode==='demo'&&!skip&&!final?{message:clean(message,650)}:{};
     const next=step==='opening'?'detail':'review';
-    return {mode,patch,next,reply:next==='detail'?'Quel détail aimeriez-vous que le destinataire retienne ?':'Votre aperçu est disponible.'};
+    const result={mode,patch,next,reply:next==='detail'?'Quel détail aimeriez-vous que le destinataire retienne ?':'Votre aperçu est disponible.'};
+    return final?result:applyTurn(result);
   }
   const finish=wantsToFinish(message);
   const beginning=(step==='opening'&&!current.message&&!current.story&&!finish);
-  const input={occasion:slug,step,current:{...current,...occasionArtFields(slug,state)},history,message,photos,legendes:[state.photoCaption,state.venueCaption].filter(Boolean)};
+  const memory=final?cleanOccasionMemory(state.occasionMemory):'';
+  const input={occasion:slug,step,current:{...current,...occasionArtFields(slug,state)},conversation:final?(memory?JSON.parse(memory):{}):turn.context,history,message,photos,legendes:[state.photoCaption,state.venueCaption].filter(Boolean)};
   const schema={direction:occasionDirectionSchema,sceneQuote:nullable,reply:{type:'string'},ready:{type:'boolean'},photoQuestion:nullable,photoSlot:{type:'string',enum:['photo','venue_photo']},patch:{type:'object',additionalProperties:false,required:fields,properties:Object.fromEntries(fields.map(k=>[k,nullable]))}};
   const spoken=normalize([...history.filter(x=>x.role==='user').map(x=>x.text),message].join(' '));
   const options={env,fetchImpl};
   const instructions=editorialInstructions+'\nDans sceneQuote, cite le bref détail personnel exact apporté par le dernier message, ou null si le client indique seulement un destinataire, une occasion ou une date.\n'+occasionDirectionInstructions;
   let result=await generate(JSON.stringify(input),instructions,schema,options,'occasion_dialogue');
   const problems=editorialProblems(result,current,fields,spoken,slug);
+  const needsFirstCopy=final&&!current.message&&!current.story&&fields.some(k=>k==='message'||k==='story');
+  if(needsFirstCopy&&!result.patch?.message&&!result.patch?.story)problems.push('Écris maintenant le texte à lire aux destinataires en utilisant les notes déjà confiées.');
   if(!final&&!finish&&editorialReply(result.reply))problems.push('La relance sonne comme un conseil de rédaction. Commence directement par une seule question sur le geste, le lieu ou une parole, dans les mots de la conversation.');
   if(beginning){
     if(genericQuestion(result.reply))problems.push('Demande exactement un détail singulier lié aux derniers mots, avec une seule question.');
@@ -130,7 +143,8 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
     if(['story','message'].includes(key)&&editorialNarration(normalize(value)))continue;
     patch[key]=value;
   }
-  const source=final?[...history.filter(x=>x.role==='user').map(x=>x.text),current.message,current.story].join('\n'):message;
+  if(needsFirstCopy)assert(patch.message||patch.story,503,'Vos idées sont enregistrées. La rédaction peut être réessayée.');
+  const source=final?[...(input.conversation.notes||[]),...history.filter(x=>x.role==='user').map(x=>x.text),current.message,current.story].join('\n'):message;
   Object.assign(patch,occasionDirectionPatch(slug,result.direction,source));
   const hasCopy=Boolean(patch.message||current.message||patch.story||current.story);
   const ready=final||hasCopy&&(finish||(!beginning&&result.ready));
@@ -144,8 +158,9 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
   }
   const slot=result.photoSlot;
   const question=clean(result.photoQuestion,200);
-  const offer=!final&&!beginning&&!finish&&question&&['photo','venue_photo'].includes(slot)&&!(slot==='photo'?photos.photo:photos.secondPhoto);
-  return {mode,patch,next:ready?'review':'detail',reply:nextQuestion,...(offer?{photoOffer:{slot,question}}:{})};
+  const offer=!final&&!finish&&question&&['photo','venue_photo'].includes(slot)&&!(slot==='photo'?photos.photo:photos.secondPhoto);
+  const response={mode,patch,next:ready?'review':'detail',reply:nextQuestion,...(offer?{photoOffer:{slot,question}}:{})};
+  return final?response:applyTurn(response);
 }
 
 /** Prepare a proposal from the saved copy without altering the draft. */

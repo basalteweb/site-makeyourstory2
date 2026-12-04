@@ -9,7 +9,7 @@ export const storySteps={
     ['Pour ma famille','Pour ma famille.'],['Pour mes amis','Pour mes amis.'],['Proposez-moi un message festif','Proposez-moi un message festif.']]},
   family:{label:'Une touche personnelle',question:'Qu’avez-vous envie de glisser dans la carte ? Un souhait, une tradition que vous attendez ou un souvenir que vous avez envie de partager.',fields:['message','familyHeading','familyStory'],choices:[
     ['On prépare le réveillon','On prépare le réveillon'],['Notre sapin','Notre sapin'],['Passer cette étape','Passer']]},
-  decor:{label:'Un autre détail',question:'Envie d’ajouter une photo ou un autre détail ? Dites-moi ce qu’on y voit, ce que vous préparez, ou passez cette étape.',fields:['decorHeading','decorStory'],choices:[
+  decor:{label:'Un autre détail',question:'Aimeriez-vous raconter un deuxième souvenir, ou garder celui-ci pour votre carte ?',fields:['decorHeading','decorStory'],choices:[
     ['Le sapin','Le sapin'],['Les lumières','Les lumières de Noël'],['Passer cette étape','Passer']]},
   letters:{label:'Courrier du pôle Nord',question:'Pour finir : un mot des lutins, une lettre du Père Noël, ou pas de courrier ?',fields:['elvesNote','santaNote'],choices:[
     ['Un mot des lutins','Un mot des lutins'],['Une lettre du Père Noël','Une lettre du Père Noël'],['Pas de courrier','Pas de courrier']]},
@@ -30,6 +30,35 @@ const plain=s=>s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'').re
 const audienceOf=text=>/^(?:(?:pour|a) )?(?:(?:mes|des|les) amis|mes potes)$/.test(plain(text))?'mes amis'
   : /^(?:(?:pour|a) )?(?:ma famille|mes proches|toute la famille)$/.test(plain(text))?'ma famille':'';
 const familyRecipient=text=>/^(?:(?:c.est |la carte est )?(?:pour |a ))?(?:(?:ma|mon|mes|nos|notre) (?:grand[ -]mere|grand[ -]pere|grands[ -]parents|parents|enfants|mere|pere|soeur|frere|cousin(?:e|es|s)?|marraine|parrain|tante|oncle|fils|fille|femme|mari|copain|copine|meilleure? ami(?:e)?s?)|mamie|papi|papy|maman|papa)$/.test(plain(text));
+const hasCardText=current=>Boolean(current.message||current.familyStory||current.decorStory||current.elvesNote||current.santaNote);
+const noMore=/^(?:non(?:[, ]+(?:merci|ca ira|ca suffit|pas besoin|pas vraiment|c.est (?:tout|bon)|rien (?:d.autre|de plus)))*(?:,? merci)?|rien (?:d.autre|de plus)(?: a ajouter)?|pas (?:d.autre|deuxieme|de second) souvenir|ca suffit|c.est tout|je (?:souhaite |veux )?(?:terminer|finir)|j.ai fini)[.!\s]*$/;
+const alreadyTold=/^(?:mais )?(?:(?:(?:j[’']|je (?:(?:l|vous l|te l|vous|te)[’' ]?)?)ai (?:pourtant )?|je viens de (?:le )?)?(?:deja dit|deja indique|deja repondu|dit plus haut|repete)|je (?:vous|te) l[’']ai dit|je me repete|c.est deja (?:dit|fait)|vous (?:me )?(?:redemandez|reposez) (?:encore )?la meme (?:chose|question))(?:[ ,]+(?:plus haut|avant|au dessus|plusieurs fois|dans (?:mon message|la conversation)))?[.!\s]*$/;
+const confused=/^(?:je (?:ne )?comprends? pas(?: (?:la|ta|votre) question)?|j.ai (?:pas|rien) compris|je suis perdu[e]?|vous voulez dire quoi|que voulez-vous dire)[?!\s]*$/;
+const photoRefusal=t=>/\b(?:pas (?:de |d[’'])(?:photo|image)|sans (?:photo|image))/.test(plain(t));
+function shouldSkipCharacters(data){
+  const words=[...data.history.filter(x=>x.role==='user').map(x=>x.text),data.message].map(plain);
+  if(words.some(t=>/\b(?:pas (?:de|d.)courrier|sans courrier|pas (?:de|d.)lutins|adultes (?:uniquement|seulement)|entre adultes)\b/.test(t)))return true;
+  if(words.some(t=>/\b(?:pour|aux|destinee? (?:a|aux)|a destination (?:de|des)) (?:mes |nos |les |de jeunes |jeunes |petits[- ])?enfants\b|\bpour (?:mes|nos|les) amis et leurs enfants\b|\b(?:lettre du pere noel|mot des lutins)\b/.test(t)))return false;
+  return ['mes amis','ma famille'].includes(data.current.audience)||words.some(t=>/\b(?:pour (?:mes|nos|des) (?:amis|collegues|parents|grands[- ]parents)|(?:pour|a) (?:ma mere|mon pere|ma grand[- ]mere|mon grand[- ]pere|mon mari|ma femme|mamie|papi)|pour (?:les|des) adultes)\b/.test(t));
+}
+function photoForScene(message){
+  const words=plain(message);
+  if(futurePlan(message)&&!alreadyHappened(message)||/\b(?:souhaite|veux souhaiter|reve de)\b/.test(words))return '';
+  if(/\bsapin\b/.test(words))return 'Avez-vous une photo du sapin que vous venez de raconter ?';
+  if(/\betoile\b/.test(words))return 'Avez-vous une photo de cette étoile pour accompagner le passage ?';
+  if(/\b(?:guirlandes?|illuminations?|lumieres)\b/.test(words))return 'Avez-vous une photo de ces lumières de Noël ?';
+  if(/\b(?:biscuits?|gateau|buche|sables|dessert)\b/.test(words))return 'Avez-vous une photo de ce que vous avez préparé ou partagé ?';
+  if(/\b(?:marche de noel|grande roue|patinoire)\b/.test(words))return 'Avez-vous une photo de cette sortie à glisser près du récit ?';
+  return '';
+}
+function requestedPhoto(data){
+  if(!/^(?:oui[, ]+)?(?:quelle (?:photo|image)|(?:je (?:veux|voudrais|souhaite)|j.aimerais|(?:est-ce que )?je peux)(?: vous)? (?:ajouter|prendre|joindre|envoyer|mettre) (?:une|ma|la|cette) (?:photo|image))\b/.test(plain(data.message)))return null;
+  const second=data.visuals.photo||data.step==='decor'&&!data.visuals.secondPhoto;
+  if(data.visuals.photo&&data.visuals.secondPhoto)return {reply:'Les deux images sont déjà enregistrées. Vous pouvez les remplacer dans l’atelier.',patch:{},next:data.step};
+  const scene=(second?data.current.decorStory:data.current.familyStory)||data.current.message||'';
+  return {reply:'Vous pouvez la choisir dans votre galerie ou la prendre maintenant.',patch:{},next:data.step,
+    photoOffer:{slot:second?'venue_photo':'photo',question:photoForScene(scene)||'Quelle photo voulez-vous associer à ce passage ?'}};
+}
 const metaCopy=text=>/\b(?:sans (?:autre |plus de )?detail|sans inventer|sans ajouter (?:de |d[’'])?detail|en restant (?:vague|generique)|evoque un moment (?:simple|chaleureux)|n[’']ajoute[rz]? aucun detail)\b/.test(plain(text));
 const futurePlan=text=>/\b(?:cette annee,? on va|on va|nous allons|on prevoit|nous prevoyons|on prepare|nous preparons|cette annee,? on fera|on fera|nous ferons|on sera|nous serons|aura lieu|pas encore eu lieu|hate de)\b/.test(plain(text));
 const alreadyHappened=text=>/\b(?:c[’']etait|s[’']est passe|a eu lieu|nous avons (?:fete|celebre|mange|passe|partage|allume|decore|installe|pose)|on a (?:fete|celebre|mange|passe|partage|allume|decore|installe|pose|deja)|avons deja)\b/.test(plain(text));
@@ -193,7 +222,10 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
     const fallback=()=>({mode,reply:'Votre carte est prête.',patch:artDirection({},data.current,data.visuals),next:'review'});
     if(mode==='demo')return fallback();
     let proposed;
-    try{proposed=await openaiTurn({...data,eligible},{env,fetchImpl});}catch{return fallback();}
+    try{proposed=await openaiTurn({...data,eligible},{env,fetchImpl});}catch{
+      if(eligible.length)assert(false,503,'Vos mots sont enregistrés. La composition de votre carte peut être réessayée.');
+      return fallback();
+    }
     const patch=artDirection(proposed?.direction,data.current,data.visuals);
     for(const key of eligible){
       const value=cardCopy(proposed?.patch?.[key],key);
@@ -201,6 +233,38 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
       if(value&&grounded(value)&&!metaCopy(value)&&!/<\/?[a-z]|https?:\/\//i.test(value)&&!(futurePlan(source)&&!alreadyHappened(source)&&alreadyHappened(value)))patch[key]=value;
     }
     return {mode,reply:'Votre carte est prête.',patch,next:'review'};
+  }
+  const lastReply=data.history.at(-1);
+  const lastQuestion=lastReply?.role==='assistant'?plain(lastReply.text):'';
+  const words=plain(data.message);
+  const saved=hasCardText(data.current);
+  const ready=reply=>({mode,reply,patch:{},next:'review',complete:true});
+  const requested=requestedPhoto(data);
+  if(requested)return {mode,...requested};
+  const withoutMail=shouldSkipCharacters(data);
+  const candidateNext=flow[Math.min(flow.indexOf(data.step)+1,flow.length-1)];
+  const next=withoutMail&&candidateNext==='letters'?'review':candidateNext;
+  const pendingFact=lastQuestion&&mentionsFirstChristmas(lastQuestion);
+  const decliningPhoto=photoRefusal(data.message)&&words.split(/\s+/).length<=12&&!/\b(?:mais|car|pourtant|sinon|aussi)\b/.test(words)
+    ||noMore.test(words)&&/\b(?:photo|image)\b/.test(lastQuestion)&&!/autre (?:detail|souvenir)/.test(lastQuestion);
+  if(alreadyTold.test(words)){
+    if(saved)return ready('Je garde ce que vous avez déjà raconté. Vous pouvez découvrir votre carte.');
+    const previous=data.history.findLast(item=>item.role==='user'&&item.text.split(/\s+/).length>=5&&!alreadyTold.test(plain(item.text))&&!confused.test(plain(item.text))&&!noMore.test(plain(item.text))&&!familyRecipient(item.text));
+    if(previous)return storyTurn({...data,step:'family',message:previous.text,history:[]},{env,fetchImpl});
+    return {mode,reply:'Vos réponses précédentes ne contiennent pas encore de texte pour la carte. Quel souvenir voulez-vous garder ?',patch:{},next:'family',needsDetail:true};
+  }
+  if(confused.test(words)){
+    if(saved)return ready('Les mots que vous avez déjà confiés sont dans votre carte. Vous pouvez la lire maintenant.');
+    return {mode,reply:'Imaginez vos proches en train d’ouvrir l’enveloppe. Quel mot aimeriez-vous leur dire ?',patch:{},next:'family',needsDetail:true};
+  }
+  if(decliningPhoto){
+    if(saved&&['letters','review'].includes(data.step))return ready('La photo reste facultative. Vous pouvez découvrir votre carte.');
+    return {mode,reply:'On garde le récit en mots. Aimeriez-vous raconter autre chose avant de découvrir la carte ?',patch:{},next:saved?'decor':'family',needsDetail:true};
+  }
+  if(noMore.test(words)){
+    if(pendingFact && data.step!=='review')return {mode,reply:'Je garde le passage comme il est. Souhaitez-vous y ajouter un autre souvenir ?',patch:{},next:'decor',needsDetail:true};
+    if(saved)return ready('Vos mots sont en place. Vous pouvez découvrir votre carte.');
+    return {mode,reply:'Gardons les choses simples. Que souhaitez-vous à la personne qui va ouvrir cette carte ?',patch:{},next:'family',needsDetail:true};
   }
   if(data.step==='letters'){
     const words=plain(data.message);
@@ -215,7 +279,6 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
     }
     if(!explicit)return {mode,reply:'Votre carte est prête.',patch:{},next:'review'};
   }
-  const next=flow[Math.min(flow.indexOf(data.step)+1,flow.length-1)];
   const memoryStep=['family','decor'].includes(data.step);
   const audience=data.step==='opening'?audienceOf(data.message):'';
   if(audience) {
@@ -228,7 +291,6 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
   }
   const firstWish=data.step==='family'&&!data.current.message&&data.current.audience
     ? openingPreset('Pour '+data.current.audience) : '';
-  const lastReply=data.history.at(-1);
   const alreadyAsked=lastReply?.role==='assistant'&&(lastReply.needsDetail===true||lastReply.text.startsWith('Un petit détail suffit.')||mentionsFirstChristmas(lastReply.text));
   if(memoryStep&&!isSkip(data.message)){
     const prompt=memoryPrompt(data.step,data.message);
@@ -247,7 +309,8 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
       if(target.some(key=>clean(revision?.patch?.[key],caps[key]))&&!needsFreshProse(data,revision))proposed=revision;
     }catch{ /* Keep the first passage and the usual validation if the writing pass is unavailable. */ }
   }
-  const question=mode==='openai'&&!isSkip(data.message)?guideQuestion(proposed?.reply):'';
+  let question=mode==='openai'&&!isSkip(data.message)?guideQuestion(proposed?.reply):'';
+  if(withoutMail && /\b(?:courrier|lettre|mot des lutins|pere noel)\b/.test(plain(question)))question='';
   if(memoryStep && proposed?.next===data.step && question &&
       !storySteps[data.step].fields.some(key=>clean(proposed?.patch?.[key],caps[key]))) {
     if(alreadyAsked)return {mode,reply:storySteps[next].question,patch:firstWish?{message:firstWish}:{},next};
@@ -278,8 +341,10 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
   const second=!!patch.decorStory&&!patch.familyStory;
   const slot=second?'venue_photo':'photo';
   const occupied=second?data.visuals.secondPhoto:data.visuals.photo;
-  const illustration=guideQuestion(proposed?.photoQuestion);
-  const photoOffer=!occupied && (patch.familyStory||patch.decorStory) && illustration
+  const scenePhoto=photoForScene(data.message);
+  const illustration=guideQuestion(proposed?.photoQuestion)||scenePhoto;
+  const declined=photoRefusal(data.message)||data.history.some(item=>item.role==='user'&&photoRefusal(item.text));
+  const photoOffer=!occupied&&!declined && (patch.familyStory||patch.decorStory||patch.message&&scenePhoto) && illustration
     ? {slot,question:illustration} : null;
   if(memoryStep&&!alreadyAsked&&question&&proposed?.next===data.step){
     return {mode,reply:question,patch,next:data.step,needsDetail:true,...(photoOffer?{photoOffer}:{})};

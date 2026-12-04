@@ -20,7 +20,7 @@ http /healthz >/dev/null
 image="makeyourstory-atelier:${rev:0:8}"
 docker image inspect "$image" >/dev/null
 # Confirm that the tested image serves the same source revision as the checkout.
-for path in server/selfserve.mjs server/occasion-guide.mjs server/occasion-designs.mjs server/occasion-art.mjs assets/mys-direction.css assets/mys-selfserve.js; do
+for path in server/selfserve.mjs server/occasion-guide.mjs server/occasion-conversation.mjs server/occasion-photo-offer.mjs server/story-dialogue.mjs server/occasion-designs.mjs server/occasion-art.mjs assets/mys-direction.css assets/mys-atelier.css assets/mys-selfserve.js; do
   actual=$(docker run --rm "$image" sha256sum "$path" | cut -d' ' -f1)
   expected=$(gitp show "$rev:$path" | sha256sum | cut -d' ' -f1)
   test "$actual" = "$expected"

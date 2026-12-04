@@ -11,7 +11,7 @@ password=$(openssl rand -hex 24)
 cleanup(){ docker rm -f -v "$app" "$db" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 docker build --quiet -t "$image" .
-docker run --rm -v "$PWD/tests:/srv/makeyourstory/tests:ro" "$image" node --test tests/occasion-guide.test.mjs tests/story-dialogue.test.mjs tests/occasion-art.test.mjs tests/occasion-rewrite.test.mjs
+docker run --rm -v "$PWD/tests:/srv/makeyourstory/tests:ro" "$image" node --test tests/occasion-guide.test.mjs tests/occasion-conversation.test.mjs tests/occasion-photo-offer.test.mjs tests/story-dialogue.test.mjs tests/occasion-art.test.mjs tests/occasion-rewrite.test.mjs
 docker network create "$net" >/dev/null
 docker run -d --name "$db" --network "$net" -e POSTGRES_PASSWORD="$password" postgres:17-bookworm >/dev/null
 for i in {1..45}; do docker exec "$db" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done

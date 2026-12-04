@@ -309,6 +309,13 @@ if(storyGuide&&form){
   const reveal=storyGuide.querySelector('[data-mys-guide-reveal]');
   const photoTools=storyGuide.querySelector('[data-mys-guide-photo-tools]');
   const choices=storyGuide.querySelector('[data-mys-guide-choices]');
+  const past=storyGuide.querySelector('[data-mys-guide-past]');
+  const pastLines=past.querySelector('.mys-guide-thread');
+  const composeLink=reveal.querySelector('[data-mys-guide-compose]');
+  const continueButton=reveal.querySelector('[data-mys-guide-continue]');
+  const savedLink=reveal.querySelector('[data-mys-guide-saved]');
+  const composeLabel=composeLink.textContent;
+  let resumePrompt='',restoreReview=false,restoredPhoto=null,pendingPhoto=null,composedRevision='';
   const history=[];
   const guidedWrites=new Map();
   const offeredPhotos=new Set();
@@ -320,20 +327,35 @@ if(storyGuide&&form){
   let busy=false,closed=false,needsDetail=false,pendingTurn=null;
   const fieldValue=key=>form.elements.namedItem(key)?.value.trim()||'';
   const hasText=()=>narrativeKeys.some(key=>key!=='title'&&fieldValue(key));
+  function occasionSources(){
+    if(noel)return null;
+    let memory;
+    try{memory=JSON.parse(fieldValue('occasionMemory'));}catch{return null;}
+    return memory&&(memory.notes?.some?.(value=>typeof value==='string'&&value.trim())||
+      ['audience','dateText','time','place'].some(key=>typeof memory[key]==='string'&&memory[key].trim()))?memory:null;
+  }
+  const canCompose=()=>hasText()||Boolean(occasionSources());
   const selectStep=key=>{if(Array.from(step.options).some(option=>option.value===key))step.value=key;};
   function remember(){
     // Only this browser tab can resume its private dialogue. The card itself is saved on the server.
     try{sessionStorage.setItem(storageKey,JSON.stringify({
-      revision:form.elements.revision.value, step:step.value, needsDetail,
+      revision:form.elements.revision.value, step:step.value, needsDetail, closed,resumePrompt,composedRevision,
+      photo:pendingPhoto?{slot:pendingPhoto.slot,question:pendingPhoto.question}:null,
       lines:savedLines.slice(-36),history:history.slice(-6),writes:[...guidedWrites],offers:[...offeredPhotos],manual:[...manualEdits]
     }));}catch{/* The card remains usable with browser storage disabled. */}
   }
   function message(role,text){
     if(!text)return;
+    if(role==='user'&&thread.childElementCount){
+      pastLines.append(...thread.children);
+      past.hidden=false;
+      past.open=false;
+    }
     const line=document.createElement('p');
     line.dataset.role=role;line.textContent=text;
-    thread.append(line);thread.scrollTop=thread.scrollHeight;
+    thread.append(line);
     savedLines.push([role,text]);
+    return line;
   }
   function restore(){
     let stored;
@@ -348,17 +370,22 @@ if(storyGuide&&form){
       history.push(...stored.history);
       selectStep(stored.step);
       needsDetail=stored.needsDetail===true;
+      restoreReview=stored.closed===true;
+      resumePrompt=stored.resumePrompt||'';
+      composedRevision=stored.composedRevision||'';
+      restoredPhoto=stored.photo;
       for(const slot of stored.offers)offeredPhotos.add(slot);
-    }else if(hasText()){
+    }else if(canCompose()){
       // A reopened link, another tab, or a more recent manual edit uses the actual saved copy.
       const line=thread.querySelector('[data-role=assistant]')?.textContent;
       thread.replaceChildren();
-      const saved=narrativeKeys.map(fieldValue).filter(Boolean);
-      message('composition',[...new Set(saved)].join('\n\n'));
-      message('assistant',line||'Que souhaitez-vous ajouter à votre carte ?');
+      const sources=occasionSources();
+      restoreReview=!sources||sources.closed||!sources.lastQuestion;
+      resumePrompt=sources?.lastQuestion||line||'Quel passage aimeriez-vous retoucher ?';
+      if(!restoreReview)message('assistant',resumePrompt);
       selectStep(noel?'review':'detail');
     }
-    finish.hidden=!hasText();
+    finish.hidden=!canCompose();
   }
   restore();
   form.addEventListener('input',event=>{
@@ -374,8 +401,7 @@ if(storyGuide&&form){
   const photoActions=document.createElement('div');
   photoActions.className='mys-guide-actions mys-guide-photo-offer';
   photoActions.hidden=true;
-  storyForm.after(photoActions);
-  let pendingPhoto=null;
+  reveal.before(photoActions);
   function dismissPhoto(){
     pendingPhoto=null;
     photoActions.replaceChildren();
@@ -389,7 +415,7 @@ if(storyGuide&&form){
     if(!offer.question?.trim())return;
     dismissPhoto();
     offeredPhotos.add(offer.slot);
-    pendingPhoto={slot:offer.slot,failed:false};
+    pendingPhoto={slot:offer.slot,question:offer.question,failed:false};
     photoActions.hidden=false;
     const hint=document.createElement('p');
     hint.textContent=offer.question;
@@ -401,7 +427,7 @@ if(storyGuide&&form){
       photoActions.append(button);
     }
     const skip=document.createElement('button');
-    skip.type='button';skip.className='button button--ghost';skip.textContent='Plus tard';
+    skip.type='button';skip.className='button button--ghost';skip.textContent='Continuer sans photo';
     skip.addEventListener('click',()=>{
       if(input.files.length){
         if(!pendingPhoto.failed){guideStatus.textContent='Enregistrement de la photo en cours.';return;}
@@ -409,6 +435,7 @@ if(storyGuide&&form){
         input.dispatchEvent(new Event('change',{bubbles:true}));
       }
       dismissPhoto();
+      remember();
     });
     photoActions.append(skip);
     return true;
@@ -426,17 +453,17 @@ if(storyGuide&&form){
     const analysis=storyGuide.querySelector(`[data-mys-analyse="${event.detail}"]`);
     if(analysis)analysis.hidden=false;
     if(pendingPhoto?.slot!==event.detail)return;
-    if(!analysis){dismissPhoto();return;}
+    if(!analysis){dismissPhoto();remember();return;}
     photoActions.replaceChildren();
     photoActions.append(document.createTextNode('Envoyer une copie réduite à OpenAI pour choisir sa place et écrire sa légende ? '));
-    for(const [label,action] of [['Confier la photo à l’IA',()=>analysis.click()],['Garder ma photo telle quelle',dismissPhoto]]){
+    for(const [label,action] of [['Confier la photo à l’IA',()=>analysis.click()],['Garder ma photo telle quelle',()=>{dismissPhoto();remember();}]]){
       const button=document.createElement('button');button.type='button';button.className='button button--ghost';button.textContent=label;
       button.addEventListener('click',action);photoActions.append(button);
     }
   });
   for(const button of storyGuide.querySelectorAll('[data-mys-analyse]')){
     button.addEventListener('click',async()=>{
-      if(button.disabled||closed)return;
+      if(button.disabled||busy)return;
       button.disabled=true;
       const slot=button.dataset.mysAnalyse;
       const prefix=slot==='photo'?'photo':'venue';
@@ -478,25 +505,45 @@ if(storyGuide&&form){
     });
     photoActions.append(retry);
   });
-  const complete=()=>{
-    if(closed)return;
+  function complete(move=true){
     closed=true;
-    if(pendingPhoto)dismissPhoto();
     finish.hidden=true;
     storyForm.hidden=true;
     reveal.hidden=false;
-    reveal.querySelector('a').focus({preventScroll:true});
-    reveal.scrollIntoView({block:'nearest'});
-  };
-  const composeLink=reveal.querySelector('[data-mys-guide-compose]');
+    if(move){
+      composeLink.focus({preventScroll:true});
+      const target=photoActions.hidden?reveal:photoActions;
+      target.scrollIntoView({block:'nearest'});
+    }
+    remember();
+  }
+  continueButton.addEventListener('click',()=>{
+    if(busy)return;
+    closed=false;reveal.hidden=true;savedLink.hidden=true;
+    composeLink.textContent=composeLabel;guideStatus.textContent='';
+    finish.hidden=!canCompose();storyForm.hidden=false;
+    const question=message('assistant',resumePrompt||'Quel passage aimeriez-vous retoucher ?');
+    resumePrompt='';showChoices(true);
+    question.scrollIntoView({block:'start'});
+    remember();
+  });
+  savedLink.addEventListener('click',async event=>{
+    event.preventDefault();
+    if(busy)return;
+    if(await flushDraftChanges())window.location.assign(savedLink.href);
+    else guideStatus.textContent='L’enregistrement a échoué. Réessayez avant d’ouvrir votre brouillon.';
+  });
   async function composeCard(){
     if(busy)return;
     busy=true;
-    const label=composeLink.textContent;
+    savedLink.hidden=true;guideStatus.textContent='';
     composeLink.textContent='Je compose votre carte…';
     composeLink.setAttribute('aria-busy','true');
     try{
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
+      if(composedRevision===form.elements.revision.value){
+        window.location.assign(composeLink.href);return;
+      }
       const eligible=[...guidedWrites.entries()].filter(([key,value])=>fieldValue(key)===value)
         .map(([key])=>key).filter(key=>narrativeKeys.includes(key));
       const allowEmpty=key=>{
@@ -507,37 +554,43 @@ if(storyGuide&&form){
         for(const key of ['message','ending'])allowEmpty(key);
         if(fieldValue('familyStory'))allowEmpty('familyHeading');
         if(fieldValue('decorStory'))allowEmpty('decorHeading');
-      }else if(!noel&&hasText()){
+      }else if(!noel&&canCompose()){
         allowEmpty('message');
-        if(history.some(item=>item.role==='user'&&item.step!=='opening'))allowEmpty('story');
+        if(occasionSources()||history.some(item=>item.role==='user'&&item.step!=='opening'))allowEmpty('story');
+        if(fieldValue('title')===storyGuide.dataset.initialTitle&&!manualEdits.has('title')&&!eligible.includes('title'))eligible.push('title');
       }
-      if(hasText()){
+      if(canCompose()){
         const artFields=['artWorld','artLayout','artPace','artOrder','artScene','artLight'];
         const before=new Map([...eligible,...artFields].map(key=>[key,form.elements.namedItem(key)?.value]));
         try{
           const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},
-            body:JSON.stringify({step:'finale',message:'Composer la carte',eligible,history:history.filter(item=>item.role==='user'&&item.step!=='letters').slice(-6)})});
-          const result=answer.ok?await answer.json():null;
-          const polished=[];
+            body:JSON.stringify({step:'finale',message:'Composer la carte',eligible,photoDecisions:[...offeredPhotos],history:history.filter(item=>item.role==='user'&&item.step!=='letters').slice(-6)})});
+          if(!answer.ok)throw new Error('Finale indisponible');
+          const result=await answer.json();
+          if(!result?.patch||typeof result.patch!=='object')throw new Error('Finale indisponible');
           for(const [key,value] of Object.entries(result?.patch||{})){
             const field=form.elements.namedItem(key);
             if(!before.has(key)||!field||field.value!==before.get(key)||typeof value!=='string')continue;
             if(field.value===value)continue;
             field.value=value;
             field.dispatchEvent(new Event('input',{bubbles:true}));
-            if(eligible.includes(key)){guidedWrites.set(key,value);if(value)polished.push(value);}
+            if(eligible.includes(key))guidedWrites.set(key,value);
           }
-          if(polished.length)message('composition',[...new Set(polished)].join('\n\n'));
-        }catch{/* Still present the saved card if the writing pass is unavailable. */}
+        }catch{
+          savedLink.hidden=false;
+          guideStatus.textContent='Vos mots sont enregistrés. La composition n’a pas abouti cette fois.';
+          return;
+        }
       }
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
+      composedRevision=form.elements.revision.value;
       remember();
       window.location.assign(composeLink.href);
     }catch{
       guideStatus.textContent='Le brouillon n’a pas pu être enregistré. Réessayez sans quitter la page.';
     }finally{
       busy=false;
-      composeLink.textContent=label;
+      composeLink.textContent=savedLink.hidden?composeLabel:'Réessayer la composition';
       composeLink.removeAttribute('aria-busy');
     }
   }
@@ -563,7 +616,25 @@ if(storyGuide&&form){
       choices.append(option);
     }
   }
+  if(restoredPhoto&&!form.elements.namedItem(restoredPhoto.slot)?.files?.length){
+    offeredPhotos.delete(restoredPhoto.slot);
+    offerPhoto(restoredPhoto);
+  }
+  if(restoreReview&&canCompose())complete(false);
   showChoices(needsDetail);
+  const normalizedLine=value=>String(value||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  function showExcerpt(written,text){
+    if(!written.length)return;
+    const requested=/\b(?:reformul(?:e|ez|er)|reecri(?:s|vez|re)|retravaill(?:e|ez|er)|remani(?:e|ez|er)|corrig(?:e|ez|er)|retouch(?:e|ez|er))\b/.test(normalizedLine(text));
+    if(!requested&&savedLines.some(([role])=>role==='composition'))return;
+    const sources=new Set(savedLines.filter(([role])=>role==='user').map(([,value])=>normalizedLine(value)));
+    sources.add(normalizedLine(text));
+    const key=written.find(key=>['message','story','familyStory','decorStory','elvesNote','santaNote'].includes(key)&&fieldValue(key)&&fieldValue(key)===guidedWrites.get(key)&&!sources.has(normalizedLine(fieldValue(key))));
+    if(!key)return;
+    const firstParagraph=fieldValue(key).split(/\n\s*\n/)[0];
+    const excerpt=firstParagraph.length<=230?firstParagraph:firstParagraph.match(/^.{1,225}?[.!?](?=\s|$)/u)?.[0];
+    if(excerpt&&!sources.has(normalizedLine(excerpt)))message('composition',excerpt);
+  }
   async function sendTurn(text,{skip=false,label=''}={}){
     if(busy||closed||!text.trim())return;
     if(skip&&promptBox.value.trim()){guideStatus.textContent='Vos mots sont encore dans le champ. Envoyez-les ou effacez-les avant de passer.';promptBox.focus();return;}
@@ -579,14 +650,14 @@ if(storyGuide&&form){
     const loading=document.createElement('p');
     loading.dataset.role='assistant';
     loading.textContent='Le guide prépare sa réponse…';
-    thread.append(loading);thread.scrollTop=thread.scrollHeight;
+    thread.append(loading);
     try{
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
       let data;
       if(pendingTurn?.text===text&&pendingTurn.selected===selected){
         data=pendingTurn.data;
       }else{
-        const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify({step:selected,message:text,history:history.slice(-6)})});
+        const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify({step:selected,message:text,photoDecisions:[...offeredPhotos],history:history.slice(-6)})});
         if(!answer.ok){
           const reason={429:'Le guide a atteint sa limite de demandes. Réessayez plus tard.',409:'Le brouillon a changé. Rechargez la page pour le reprendre.',404:'Le guide ou ce brouillon est indisponible.',503:'Le service de rédaction est momentanément indisponible.'};
           throw new Error(reason[answer.status]||'Le serveur ne peut pas répondre pour le moment.');
@@ -597,7 +668,7 @@ if(storyGuide&&form){
         const written=[];
         for(const [key,value] of Object.entries(data.patch||{})){
           const control=form.elements.namedItem(key);
-          if(!control||(!['text','textarea','date'].includes(control.type)&&!(['audience','artScene','artLight'].includes(key)&&control.type==='hidden'))||typeof value!=='string')continue;
+          if(!control||(!['text','textarea','date'].includes(control.type)&&!(['audience','artScene','artLight','occasionMemory'].includes(key)&&control.type==='hidden'))||typeof value!=='string')continue;
           if(control.value!==before.get(key)){protectedEdits++;continue;}
           if(control.value===value)continue;
           control.value=value;
@@ -610,25 +681,28 @@ if(storyGuide&&form){
       if(!(await flushDraftChanges()))throw new Error('Enregistrement du texte non confirmé. Réessayez.');
       loading.remove();
       message('user',label||(skip?'Je passe cette étape.':text));
-      let keys=narrativeKeys;
-      if(selected==='family')keys=['familyHeading','familyStory','message'];
-      if(selected==='decor')keys=['decorHeading','decorStory','message'];
-      const written=keys.filter(key=>pendingTurn.written.includes(key)&&fieldValue(key)===guidedWrites.get(key));
-      const passages=[...new Set(written.map(fieldValue).filter(Boolean))];
-      if(passages.length)message('composition',passages.join('\n\n'));
+      const ordered=selected==='family'?['familyStory','message']:selected==='decor'?['decorStory','message']:narrativeKeys;
+      composedRevision='';
+      const ready=(data.next==='review'||data.complete===true)&&canCompose();
+      if(!skip&&!ready)showExcerpt(ordered.filter(key=>pendingTurn.written.includes(key)),text);
       if(pendingTurn.protectedEdits)guideStatus.textContent='Vos retouches en cours ont été conservées.';
       pendingTurn=null;
-      finish.hidden=!hasText();
+      finish.hidden=!canCompose();
       needsDetail=data.needsDetail===true;
-      const reply=data.next==='review'&&!data.reply.includes('?')
-        ? 'Souhaitez-vous changer un mot ou ajouter un dernier détail ?'
-        : data.reply;
-      message('assistant',reply);
-      history.push({role:'user',text,step:selected},{role:'assistant',text:reply,step:selected,needsDetail});
+      history.push({role:'user',text,step:selected},{role:'assistant',text:data.reply,step:selected,needsDetail});
       selectStep(data.next==='review'&&!noel?'detail':data.next);
       if(!skip&&promptBox.value.trim()===text.trim())promptBox.value='';
-      showChoices(needsDetail);
       offerPhoto(data.photoOffer);
+      if(ready&&!promptBox.value.trim()){
+        resumePrompt=data.reply.endsWith('?')?data.reply:'';
+        complete();
+      }else{
+        const reply=message('assistant',data.next==='review'&&!canCompose()
+          ? 'À qui aimeriez-vous adresser votre carte ?'
+          :ready?'Vous pouvez envoyer les mots que vous venez d’ajouter.':data.reply);
+        showChoices(needsDetail);
+        reply?.scrollIntoView({block:'start'});
+      }
       remember();
     }catch(error){
       loading.remove();

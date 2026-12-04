@@ -4,7 +4,7 @@ import {escapeHtml as e,day} from './ui.mjs';
 export const occasions={
   'premiers-jours':{
     label:'Naissance',category:'naissance',product:'naissance',name:'Premiers jours',image:'/assets/mys-naissance-decor.webp',
-    first:'Qui vient d’agrandir votre famille ? Racontez-moi un petit instant que vous aimeriez garder de ces premiers jours.',
+    first:'Quand vous repensez à ces premiers jours avec votre bébé, quel moment aimeriez-vous raconter à vos proches ?',
     sample:{title:'Alma',momentTitles:['Sa main dans la nôtre','Le dessin plié en quatre','Pour plus tard'],message:'Notre fille est née dimanche. Depuis, son grand frère marche sur la pointe des pieds et nous, on prend beaucoup trop de photos.',
       photoUrl:'/assets/mys-naissance-portrait.webp',venuePhotoUrl:'/assets/mys-naissance-detail.webp',
       story:'Alma s’est endormie, la main refermée sur le doigt de Lou. Le café a refroidi sur la table. Lou n’aurait laissé sa place à personne.\nSon grand frère est venu avec un dessin plié en quatre. Il avait prévu de lui expliquer chaque couleur. Il a regardé ses joues, posé le dessin et murmuré : « Je te raconterai demain. »\nLe dessin est sur la commode. On lui garde aussi une place pour vos lettres. Un jour, on les lira à Alma.',
@@ -26,7 +26,7 @@ export const occasions={
   },
   'a-table':{
     label:'Invitation libre',category:'invitation',product:'studio-invitation',name:'À la même table',image:'/assets/mys-table-decor.webp',
-    first:'Pour quelle occasion aimeriez-vous réunir vos invités ? Racontez-moi la soirée ou la journée que vous imaginez.',
+    first:'Racontez-moi ce que vous avez prévu. Même si vous avez juste une idée pour l’instant, on peut partir de là.',
     sample:{title:'On remet le couvert ?',momentTitles:['Une recette en quatre lignes','Le plat bleu','La chaise de plus'],message:'J’ai enfin retrouvé le carnet de Paulette. Dimanche, on tente son gratin. Vous venez ?',
       story:'Sa recette tient en quatre lignes. À côté du fromage, elle avait écrit « assez », avec deux traits dessous. Paul affirme savoir combien ça fait. Il a acheté trois morceaux différents.\nOn a ressorti le plat bleu et la nappe à carreaux. Le carnet restera ouvert sur la table. Si vous vous rappelez de son fameux tour de main, c’est le moment de vous manifester.\nPaulette disait toujours qu’il y avait une chaise de plus. On a vérifié. Elle est pour vous.',
       location:'Chez Léa et Paul',date:'2027-03-14',program:'12 h',details:'Dites-nous combien de chaises ajouter autour de la table.',signature:'Léa et Paul'}
@@ -74,7 +74,7 @@ const bookThemes={
   confettis:{label:'Anniversaire',open:'Ouvrir la carte',letter:'Le message',moments:['L’histoire','La suite'],details:'Le rendez-vous'},
   'premiers-jours':{label:'Faire-part de naissance',open:'Tourner la page',letter:'Son prénom',moments:['Les premiers jours','Le carnet de famille'],details:'Les détails'},
   'billet-doux':{label:'Déclaration d’amour',open:'Décacheter la lettre',letter:'Le billet',moments:['Notre histoire','Entre les lignes'],details:'Les détails'},
-  'a-table':{label:'Invitation',open:'Ouvrir l’invitation',letter:'Le mot d’invitation',moments:['Autour de la table','Le carnet'],details:'Le rendez-vous'},
+  'a-table':{label:'Invitation',open:'Ouvrir l’invitation',letter:'Le mot d’invitation',moments:['Ce qui nous réunit','La suite'],details:'Le rendez-vous'},
   eternite:{label:'Faire-part de mariage',open:'Découvrir l’invitation',letter:'Le mot des mariés',moments:['Notre histoire','Le chemin à deux'],details:'Les infos pratiques'}
 };
 

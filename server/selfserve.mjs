@@ -13,6 +13,7 @@ import { templates } from './selfserve-catalogue.mjs';
 import {occasions,renderOccasion} from './occasion-designs.mjs';
 import {occasionArtFields} from './occasion-art.mjs';
 import {occasionTurn,photoDirection,detailSteps,initialQuestion} from './occasion-guide.mjs';
+import {cleanOccasionMemory} from './occasion-conversation.mjs';
 import {hasDraftRewriteText,proposeDraftRewrite} from './occasion-rewrite.mjs';
 import {cleanArt, artFields} from './fetes-art.mjs';
 
@@ -83,7 +84,7 @@ async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl 
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css?v=recit-5"><script defer src="/assets/mys-selfserve.js?v=recit-5"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css?v=dialogue-photo-6"><script defer src="/assets/mys-selfserve.js?v=dialogue-photo-6"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -167,10 +168,10 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       <p>${label} <small data-mys-guide-photo-status="${slot}">${has?'Photo ajoutée':''}</small></p>
       <div class="mys-guide-actions">
         <button type="button" class="button button--ghost mys-guide-camera" data-mys-guide-photo="${slot}" data-mys-photo-camera>Prendre une photo</button>
-        <button type="button" class="button button--ghost" data-mys-guide-photo="${slot}">Choisir une photo</button>
+        <button type="button" class="button button--ghost" data-mys-guide-photo="${slot}">Choisir dans ma galerie</button>
         ${mode==='openai'?`<button type="button" class="button button--ghost" data-mys-analyse="${slot}" ${has?'':'hidden'}>Confier cette photo à l’IA</button>`:''}
       </div></div>`;
-    return `<section class="mys-guide" aria-labelledby="mys-guide-title" data-mys-guide data-occasion="${e(draft.template)}" data-resumed="${resumed}" data-mode="${e(mode)}" data-turn-endpoint="${path}/conversation">
+    return `<section class="mys-guide" aria-labelledby="mys-guide-title" data-mys-guide data-initial-title="${e(productOf(draft.template).name)}" data-occasion="${e(draft.template)}" data-resumed="${resumed}" data-mode="${e(mode)}" data-turn-endpoint="${path}/conversation">
       <header class="mys-guide-intro">
         <p class="mys-guide-kicker">L’ATELIER · ${e(productOf(draft.template).name)}</p>
         <h2 id="mys-guide-title">Votre histoire commence ici.</h2>
@@ -180,25 +181,27 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       <div class="mys-guide-conversation-heading"><span aria-hidden="true">✦</span> Votre échange avec le guide IA</div>
       <select id="mys-guide-step" data-mys-guide-step hidden aria-label="Étape du dialogue">
         ${Object.entries(steps).map(([k,v])=>`<option value="${k}" data-choices="${e(JSON.stringify(v.choices||[]))}">${e(v.label)}</option>`).join('')}</select>
+      <details class="mys-guide-past" data-mys-guide-past hidden><summary>Relire notre échange</summary><div class="mys-guide-thread"></div></details>
       <div class="mys-guide-thread" role="log" aria-live="polite" aria-label="Conversation avec le guide">
         <p data-role="assistant">${e(resumed?'Votre création est enregistrée. Que souhaitez-vous retoucher ou ajouter ?':opening)}</p></div>
+      <div class="mys-guide-reveal" data-mys-guide-reveal hidden>
+        <a class="button button--pink" href="${path}/apercu" data-mys-guide-compose>Découvrir ma carte</a>
+        <button type="button" class="button button--ghost" data-mys-guide-continue>Continuer à écrire</button>
+        <a href="${path}/apercu" data-mys-guide-saved hidden>Voir mon brouillon actuel</a>
+        <span>Aperçu privé et gratuit.</span>
+      </div>
+      <p class="mys-guide-note" role="status" data-mys-guide-status></p>
       <form data-mys-guide-form>
         <div class="mys-guide-choices" data-mys-guide-choices hidden aria-label="Réponses proposées"></div>
         <label for="mys-story-message">Votre réponse</label><textarea id="mys-story-message" name="storyMessage" rows="3" maxlength="2000" required placeholder="Écrivez comme vous parleriez à un proche…"></textarea>
         <div class="mys-guide-actions mys-guide-actions--primary"><button type="submit" class="button button--pink" aria-keyshortcuts="Enter">Envoyer au guide</button><button type="button" class="button button--ghost" data-mys-guide-skip>Passer cette question</button></div>
       </form>
-      <details class="mys-guide-extras" data-mys-guide-photo-tools><summary>Ajouter des photos <span>facultatif</span></summary>
+      <details class="mys-guide-extras" data-mys-guide-photo-tools><summary>Ajouter une photo</summary>
         ${photoTools('photo','La première photo',draft.has_photo)}
         ${photoTools('venue_photo','Une photo pour le deuxième chapitre',draft.has_venue_photo)}
       </details>
       <button type="button" class="mys-guide-finish" data-mys-guide-finish hidden>Terminer et découvrir ma carte</button>
-      <div class="mys-guide-reveal" data-mys-guide-reveal hidden>
-        <p class="mys-guide-kicker">UNE ENVELOPPE POUR VOUS</p><p>Votre carte est prête à être découverte.</p>
-        <a class="button button--pink" href="${path}/apercu" data-mys-guide-compose>Composer et découvrir ma carte</a>
-        <span>Aperçu gratuit, aucun paiement à cette étape.</span>
-      </div>
       ${mode==='openai'?'<p class="mys-guide-note">Guide facultatif. En choisissant « Envoyer au guide », vos textes sont traités par OpenAI pour vous proposer une formulation. Chaque photo reste privée. Avec « Confier cette photo à l’IA », une copie réduite est envoyée à OpenAI pour suggérer une légende et un emplacement. <a href="/confidentialite.html#guide-ia">En savoir plus</a>.</p>':''}
-      <p class="mys-guide-note" role="status" data-mys-guide-status></p>
       <noscript><p>Le dialogue interactif nécessite JavaScript. Le studio manuel et l’aperçu restent disponibles.</p></noscript>
     </section>`;
   }
@@ -345,7 +348,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +area(t.category==='mariage'?'Votre invitation':'Votre message','message',c.message,'maxlength="650" spellcheck="true"')
       +['photoCaption','venueCaption'].map((key,i)=>field(i?'Légende de la deuxième photo':'Légende de la première photo',key,c[key],'text','maxlength="150"')).join('')
       +['photoPlacement','venuePlacement'].map(key=>hidden(key,c[key]||'')).join('')
-      +(d.template==='joyeuses-fetes'?'':['artScene','artLight'].map(key=>hidden(key,c[key]||'')).join(''))
+      +(d.template==='joyeuses-fetes'?'':['artScene','artLight','occasionMemory'].map(key=>hidden(key,c[key]||'')).join(''))
       +field('Signature (facultative)','signature',c.signature,'text','maxlength="72"')
       +field('Date (facultative)','date',c.date,'date')
       +field('Lieu (facultatif)','location',c.location,'text','maxlength="110"')
@@ -421,6 +424,10 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       assert(!d.paid_at&&d.payment_status!=='pending',409,'Terminez ou annulez le paiement avant de modifier cette version.');
       assert(d.revision===revision,409,'Ce brouillon a changé. Rechargez la page pour continuer.');
       const contents=fields(req.body,d.template);
+      if(d.template!=='joyeuses-fetes'){
+        const memory=cleanOccasionMemory(req.body.occasionMemory)||cleanOccasionMemory(d.contents.occasionMemory);
+        if(memory)contents.occasionMemory=memory;
+      }
       const removePhoto=checked(req.body.retirer_photo), removeVenue=checked(req.body.retirer_venue_photo);
       if(photo||removePhoto){contents.photoCaption='';contents.photoPlacement='';}
       if(venuePhoto||removeVenue){contents.venueCaption='';contents.venuePlacement='';}
@@ -534,7 +541,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         ? (classicFor(req)?{}:{designVersion:'cinema',fetesBook:true,decorHeading:d.contents.decorHeading??'',festiveMoments:true,immersiveEdition:true})
         : {birthdayBook:true};
       await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
-        select $1,id,contents || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
+        select $1,id,(contents - 'occasionMemory') || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
       await tx.query('update selfserve_drafts set current_order_id=$2,claim_email=null,updated_at=now() where id=$1',[d.id,created.id]);
       await addHistory(tx,created.id,'checkout','Aperçu privé validé avant ouverture de Stripe');
       return created;

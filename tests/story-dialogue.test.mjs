@@ -252,3 +252,43 @@ test('une scène du sapin reste rédigée pendant la question facultative sur le
     {patch:{familyStory:dubious}});
   assert.equal(final.patch.familyStory,undefined);
 });
+
+test('refuser un dernier détail termine le dialogue sans altérer la carte et sans solliciter le modèle',async()=>{
+ const state={audience:'mes amis',familyStory:'Nous avons décoré le sapin ensemble.'};
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test'};
+ const ask=(message,question,step='decor')=>storyTurn(storyTurnInput({step,message,history:[{role:'assistant',text:question,needsDetail:true}]},state),{env,fetchImpl:async()=>assert.fail('Pas de rédaction pour une décision de dialogue')});
+ for(const message of ['Non','Non merci','Rien d’autre','Je vous l’ai déjà dit','J’ai déjà répondu.']){
+  const answer=await ask(message,'Voulez-vous ajouter un dernier détail ?');
+  assert.equal(answer.next,'review');
+  assert.equal(answer.complete,true);
+  assert.deepEqual(answer.patch,{});
+  assert.doesNotMatch(answer.reply,/[?]|lutins|courrier/i);
+ }
+ const confused=await ask('Je comprends pas la question','Quel détail précis caractérise votre sapin ?');
+ assert.equal(confused.complete,true);
+ assert.deepEqual(confused.patch,{});
+ const fact=await ask('Non','Est-ce le premier Noël de Lucie ?','family');
+ assert.equal(fact.next,'decor');
+ assert.equal(fact.complete,undefined);
+ assert.deepEqual(fact.patch,{});
+ const refusedPhoto=await ask('Non','Avez-vous une photo de votre sapin ?','family');
+ assert.equal(refusedPhoto.complete,undefined);
+ assert.equal(refusedPhoto.photoOffer,undefined);
+});
+
+test('pour des adultes la scène se termine avec une photo pertinente plutôt qu’une proposition de courrier enfantin',async()=>{
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test'};
+ const patch={decorStory:'Notre sapin n’est plus seulement à nous. Il est plein des étoiles que vous nous avez offertes.'};
+ const answer={patch,next:'letters',reply:'Voulez-vous un mot des lutins pour les enfants ?',photoQuestion:null};
+ const msg='Nous avons décoré notre sapin avec les étoiles que vous nous avez offertes.';
+ const fetchImpl=async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify(answer)}]}]})});
+ for(const [history,media,offer] of [[[],{},true],[[],{secondPhoto:true},false],[[{role:'user',text:'Je n’ai pas de photo.'}],{},false]]){
+  const turn=await storyTurn(storyTurnInput({step:'decor',message:msg,history},{audience:'mes amis'},media),{env,fetchImpl});
+  assert.equal(turn.next,'review');assert.deepEqual(turn.patch,patch);
+  assert.doesNotMatch(turn.reply,/lutins|courrier|enfants/i);
+  if(offer){assert.equal(turn.photoOffer.slot,'venue_photo');assert.match(turn.photoOffer.question,/sapin/);}
+  else assert.equal(turn.photoOffer,undefined);
+ }
+ const requested=await storyTurn(storyTurnInput({step:'decor',message:'Quelle photo voulez-vous ?'},patch,{photo:true}),{env,fetchImpl:async()=>assert.fail('La question sur la photo ne doit pas devenir un souvenir')});
+ assert.equal(requested.photoOffer.slot,'venue_photo');assert.match(requested.photoOffer.question,/sapin/);assert.deepEqual(requested.patch,{});
+});

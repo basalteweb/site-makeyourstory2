@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import sharp from 'sharp';
+import {verifyPhotoGesture} from './verifier-photos-guide.mjs';
 const origin='http://127.0.0.1:3000';
 const cookies=new Map();
 async function request(path,body,studio=false){
@@ -157,27 +157,63 @@ for(const slug of ['eternite','joyeuses-fetes','premiers-jours','confettis','bil
   }
   if(slug!=='billet-doux')continue;
   const post=async(path,body)=>(await request(draft+path,JSON.stringify(body),true)).json();
-  const opening='Pour mon amour, notre banc bleu près du lac. Je veux lui dire que je choisirais encore de m’asseoir à côté de lui.';
-  let turn=await post('/conversation',{step:'opening',message:opening,history:[]});
-  if(!turn.patch.message&&!turn.patch.story){
-    assert.equal(turn.next,'detail');
-    assert.ok(turn.reply);
-    turn=await post('/conversation',{step:turn.next,message:'Je veux que tu écrives maintenant ma déclaration à partir de ce banc bleu au bord du lac.',history:[{role:'user',text:opening},{role:'assistant',text:turn.reply}]});
-  }
-  assert.ok(turn.patch.message||turn.patch.story);
-  const save=new FormData();
-  save.set('revision',editor.match(/name="revision" value="(\d+)"/)[1]);
-  save.set('title','Notre banc');for(const [k,v] of Object.entries(turn.patch))save.set(k,v);
-  const artwork=await sharp({create:{width:256,height:256,channels:3,background:'#17479a'}}).png().toBuffer();
-  save.set('photo',new Blob([artwork],{type:'image/png'}),'bleu.png');
-  const saved=await (await request(draft+'/enregistrer',save,true)).json();
-  assert.equal(saved.hasPhoto,true);
-  const direction=await post('/direction-photo',{slot:'photo',revision:saved.revision,consent:true});
-  assert.ok(direction.caption);assert.ok(['ouverture','chapitre'].includes(direction.placement));
-  save.delete('photo');save.set('revision',saved.revision);save.set('photoCaption',direction.caption);save.set('photoPlacement',direction.placement);
-  await request(draft+'/enregistrer',save,true);
-  const preview=await (await request(draft+'/apercu')).text();
-  assert.ok(preview.includes('mys-photo-caption'));assert.ok(preview.includes('oc-billet-doux'));
+  const opening='Pour mon amour, voici notre banc bleu près du lac. Je veux lui dire que je choisirais encore de m’asseoir à côté de lui. J’ai une photo de ce banc pour illustrer ce souvenir, comment vous l’envoyer ?';
+  const turn=await post('/conversation',{step:'opening',message:opening,history:[]});
+  await verifyPhotoGesture({draft,editor,request,turn,opening});
 }
+// Nouveau brouillon privé : les demandes de dialogue ne transportent aucune copie de l'état du formulaire.
+const dinner=await request('/creer/brouillons',new URLSearchParams({modele:'a-table',nouvelle:'1'}));
+const dinnerPath=dinner.headers.get('location');
+assert.match(dinnerPath,/^\/creer\/brouillons\/[\da-f-]+$/);
+const dinnerEditor=await (await request(dinnerPath)).text();
+const dinnerState=new URLSearchParams({revision:revisionFrom(dinnerEditor),title:'Noël entre amis'});
+let dinnerHistory=[];
+async function dinnerTurn(step,message){
+  const turn=await (await request(dinnerPath+'/conversation',JSON.stringify({step,message,history:dinnerHistory}),true)).json();
+  assert.equal(turn.mode,'openai');
+  dinnerHistory.push({role:'user',text:message},{role:'assistant',text:turn.reply});
+  for(const [field,value] of Object.entries(turn.patch||{}))dinnerState.set(field,value);
+  const saved=await (await request(dinnerPath+'/enregistrer',dinnerState,true)).json();
+  assert.ok(saved.revision>Number(dinnerState.get('revision')));
+  dinnerState.set('revision',String(saved.revision));
+  return turn;
+}
+const christmasParty=await dinnerTurn('opening','Soirée de Noël');
+assert.equal(christmasParty.next,'detail');
+const friends=await dinnerTurn('detail','Nos amis');
+assert.equal(friends.next,'detail');
+assert.ok(friends.photoOffer,'Le guide doit proposer la photo du groupe dès que les amis sont connus.');
+assert.match(friends.photoOffer.question,/amis?|amies?|copains?|copines?|groupe|bande|ensemble|réunis?|réunion|tout le monde/iu);
+assert.doesNotMatch(friends.reply,/pour qui|à qui|qui [^?]*(?:invit|réun)/iu);
+await dinnerTurn('detail','Chaque Noël, on allume les bougies bleues de notre grande table, juste avant que les amis arrivent. Gardez cette image dans notre invitation.');
+assert.ok(dinnerState.get('message')||dinnerState.get('story'));
+await dinnerTurn('detail','17h');
+await dinnerTurn('detail','8 rue des Lucioles à Ville-Exemple');
+await dinnerTurn('detail','63123');
+// Après rechargement du navigateur, les détails doivent venir du brouillon enregistré.
+const reloadedEditor=await (await request(dinnerPath)).text();
+assert.equal(revisionFrom(reloadedEditor),dinnerState.get('revision'));
+const savedMemory=reloadedEditor.match(/name="occasionMemory" value="([^"]*)"/)?.[1];
+assert.ok(savedMemory,'La reprise de l’atelier doit conserver sa mémoire privée.');
+assert.match(savedMemory,/amis/iu);
+assert.match(savedMemory,/17\s*h/iu);
+assert.match(savedMemory,/63123/u);
+dinnerHistory=[];
+const closed=await dinnerTurn('detail','C’est tout, je veux découvrir ma carte.');
+assert.equal(closed.next,'review');
+assert.doesNotMatch(closed.reply,/\?/);
+assert.ok(!closed.photoOffer);
+const dinnerPreview=await (await request(dinnerPath+'/apercu')).text();
+const dinnerAlbum=dinnerPreview.match(/<article\b[^>]*data-birthday-book[^>]*>[\s\S]*?<\/article>/)?.[0];
+assert.ok(dinnerAlbum,'Aperçu de l’invitation absent.');
+assert.doesNotMatch(dinnerAlbum,/occasionMemory/);
+const dinnerCopy=visibleText(dinnerAlbum);
+assert.match(dinnerCopy,/bougies?|chandelles?|flammes?/iu);
+assert.match(dinnerCopy,/17\s*(?:h|:00)/iu);
+assert.match(dinnerCopy,/8 rue des Lucioles/iu);
+assert.match(dinnerCopy,/Ville.Exemple/iu);
+assert.match(dinnerCopy,/\b63123\b/u);
+assert.doesNotMatch(dinnerCopy,/vous avez raison|bien noté|c'est tout|je veux découvrir ma carte/iu);
+console.log('INVITATION_COORDONNEES_ET_CLOTURE_VERIFIEES');
 assert.ok(illustratedDrafts>0,'Aucun choix IA de tableau et de lumière simultanément sauvegardé et visible sur les quatre créations');
 console.log('SIX_MODELES_DIALOGUE_IMAGE_APERCU_VALIDES');

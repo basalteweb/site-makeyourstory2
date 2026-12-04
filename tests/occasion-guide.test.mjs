@@ -24,11 +24,11 @@ test('les occasions se découvrent depuis l’accueil et échappent le contenu d
   }
 });
 test('le dialogue peut proposer une photo puis composer uniquement le texte autorisé',async()=>{
-  const result={reply:'Que voulez-vous ajouter ?',ready:true,photoQuestion:'Avez-vous une photo de ce banc ?',photoSlot:'photo',patch:{message:'Sur notre banc.',story:'On y retourne encore.'}};
+  const result={reply:'Qu’entendiez-vous autour du banc ?',ready:false,photoQuestion:'Avez-vous une photo de ce banc ?',photoSlot:'photo',patch:{message:'Sur notre banc.',story:'On y retourne encore.'}};
   const r=await occasionTurn('billet-doux',{step:'detail',message:'Notre rencontre sur ce banc.'},{},{photo:false},{env,fetchImpl:fake(result)});
-  assert.equal(r.photoOffer.slot,'photo');assert.equal(r.next,'review');
+  assert.equal(r.photoOffer.slot,'photo');assert.equal(r.next,'detail');
   const final=await occasionTurn('billet-doux',{step:'finale',message:'Composer',eligible:['story']},r.patch,{photo:true},{env,fetchImpl:fake(result)});
-  assert.deepEqual(final.patch,{story:'On y retourne encore.'});
+  assert.deepEqual(final.patch,{story:'On y retourne encore.'});assert.equal(final.photoOffer,undefined);
 });
 test('direction artistique reçoit une image et un contexte limité',async()=>{
   const r=await photoDirection(Buffer.from('test'),{occasion:'billet-doux'},{env,fetchImpl:fake({caption:'Le banc au bord du chemin.',placement:'chapitre'},b=>assert.equal(b.input[0].content[1].type,'input_image'))});
@@ -90,7 +90,7 @@ test('une première scène appelle un texte adressé, une question incarnée et 
     assert.ok(body.text.format.schema.properties.direction);
   })(...args)});
   assert.equal(attempts.length,0);assert.equal(r.patch.message,invitation);
-  assert.equal(r.patch.artScene,'danse');assert.equal(r.next,'detail');assert.equal(r.reply,result.reply);assert.equal(r.photoOffer,undefined);
+  assert.equal(r.patch.artScene,'danse');assert.equal(r.next,'detail');assert.equal(r.reply,result.reply);
 });
 test('les premières scènes de toutes les collections gardent le dialogue ouvert',async()=>{
   for(const [slug,scene,question] of [

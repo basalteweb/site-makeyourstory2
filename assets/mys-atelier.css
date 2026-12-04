@@ -32,3 +32,39 @@
   border-block:1px solid #baa47c65;
 }
 .mys-guide-photo-offer p {flex-basis:100%;margin:0 0 .4rem}
+
+.mys-guide[data-mys-guide] .mys-guide-thread {
+  max-height:none;
+  height:auto;
+  overflow:visible;
+  overscroll-behavior:auto;
+}
+.mys-guide [role="log"] p,
+.mys-guide [data-mys-guide-reveal] {scroll-margin-block-start:5rem}
+.mys-guide-past {margin:.3rem 0 .75rem}
+.mys-guide-past summary {width:fit-content;padding:.6rem 0;cursor:pointer}
+.mys-guide [data-mys-guide-status]:empty {display:none}
+.mys-guide .mys-guide-photo-offer {display:flex;align-items:center;gap:.45rem}
+.mys-guide-photo-offer button {min-height:44px}
+@media (max-width:680px){
+  .mys-guide .mys-guide-reveal .button {width:100%;text-align:center;justify-content:center}
+  .mys-creation-stage--conversation .mys-guide [role="log"] p {max-width:100%}
+}
+.mys-guide .mys-guide-photo-offer .button {
+  background:#284537;
+  border:1px solid #c9ab7c;
+  border-radius:1.6rem;
+  color:#fff6e6;
+  padding:.55rem .95rem;
+  font:600 .86rem/1.35 system-ui,sans-serif;
+  cursor:pointer;
+}
+.mys-guide .mys-guide-photo-offer .button:hover,
+.mys-guide .mys-guide-photo-offer .button:focus-visible {
+  border-color:#ffdfaa;
+  background:#375a47;
+}
+.mys-guide .mys-guide-photo-offer .button:focus-visible {
+  outline:2px solid #ffdfaa;
+  outline-offset:2px;
+}
