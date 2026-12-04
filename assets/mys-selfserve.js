@@ -54,6 +54,7 @@ if(form){
     if(inflight)return inflight;
     if((submitting&&!manual)||(!manual&&change===synced))return;
     if(!form.checkValidity()){
+      for(const slot of slots)if(slot.file?.files?.length)form.dispatchEvent(new CustomEvent('mys-photo-failed',{detail:slot.name}));
       if(manual)form.reportValidity();
       else say('Complétez les champs requis pour enregistrer vos changements.');
       return;
@@ -75,14 +76,17 @@ if(form){
         say(media.some(state=>state.file||state.removed)?'Enregistrement des photos…':'Enregistrement du brouillon…');
         const response=await fetch(action.href,{method:'POST',body:payload,headers:{'X-Studio':'1'},credentials:'same-origin'});
         const data=await response.json();
-        if(!response.ok||!Number.isInteger(data.revision))throw new Error(data.error||'Brouillon non enregistré.');
+        if(!response.ok||!Number.isInteger(data.revision)||media.some(({slot,file})=>file&&data[slot.flag]!==true))throw new Error(data.error||'Brouillon non enregistré.');
         revision.value=String(data.revision);
         synced=captured;
         for(const {slot,file,removed,epoch} of media){
           if(file||removed)slot.version=revision.value;
           // A later selection or removal must survive this older response.
           if(slot.epoch===epoch){
-            if(file&&slot.file?.files?.[0]===file)slot.file.value='';
+            if(file&&slot.file?.files?.[0]===file&&data[slot.flag]===true){
+              slot.file.value='';
+              form.dispatchEvent(new CustomEvent('mys-photo-saved',{detail:slot.name}));
+            }
             const remove=removal(slot);
             if(remove&&(file||removed))remove.checked=false;
             setRemovalAvailable(slot,data[slot.flag]);
@@ -94,7 +98,8 @@ if(form){
         return true;
       }catch(error){
         failed=true;
-        for(const {slot,removed,epoch} of media){
+        for(const {slot,file,removed,epoch} of media){
+          if(file&&slot.epoch===epoch)form.dispatchEvent(new CustomEvent('mys-photo-failed',{detail:slot.name}));
           if(removed&&slot.epoch===epoch)setRemovalAvailable(slot,true);
         }
         say(error instanceof SyntaxError
@@ -303,9 +308,83 @@ if(storyGuide&&form){
     line.dataset.role=role;line.textContent=text;
     thread.append(line);thread.scrollTop=thread.scrollHeight;
   };
+  const offeredPhotos=new Set();
+  const photoActions=document.createElement('div');
+  photoActions.className='mys-guide-actions';
+  photoActions.hidden=true;
+  storyForm.before(photoActions);
+  let pendingPhoto=null;
+  function resumeDialogue(){
+    const reply=pendingPhoto?.reply;
+    pendingPhoto=null;
+    photoActions.replaceChildren();
+    photoActions.hidden=true;
+    guideStatus.textContent='';
+    if(!closed){
+      storyForm.hidden=false;
+      if(reply)message('assistant',reply);
+      showChoices();
+    }
+  }
+  function offerPhoto(offer,reply){
+    if(!offer||!['photo','venue_photo'].includes(offer.slot)||offeredPhotos.has(offer.slot))return false;
+    const input=form.elements.namedItem(offer.slot);
+    if(!input||input.files.length||storyGuide.querySelector(`[data-mys-guide-photo-status="${offer.slot}"]`)?.textContent.trim())return false;
+    offeredPhotos.add(offer.slot);
+    pendingPhoto={slot:offer.slot,reply,failed:false};
+    message('assistant',offer.question);
+    storyForm.hidden=true;
+    photoActions.hidden=false;
+    for(const original of photoTools.querySelectorAll(`[data-mys-guide-photo="${offer.slot}"]`)){
+      const button=document.createElement('button');
+      button.type='button';button.className=original.className;button.textContent=original.textContent;
+      button.addEventListener('click',()=>original.click());
+      photoActions.append(button);
+    }
+    const skip=document.createElement('button');
+    skip.type='button';skip.className='button button--ghost';skip.textContent='Continuer sans cette photo';
+    skip.addEventListener('click',()=>{
+      if(input.files.length){
+        if(!pendingPhoto.failed){guideStatus.textContent='Enregistrement de la photo en cours.';return;}
+        input.value='';
+        input.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+      resumeDialogue();
+    });
+    photoActions.append(skip);
+    return true;
+  }
+  form.addEventListener('change',event=>{
+    if(pendingPhoto?.slot===event.target.name && event.target.files?.length){
+      pendingPhoto.failed=false;
+      guideStatus.textContent='Votre photo est en cours d’enregistrement…';
+    }
+  });
+  form.addEventListener('mys-photo-saved',event=>{
+    const second=event.detail==='venue_photo';
+    message('assistant',second?'J’ai bien reçu la photo du deuxième chapitre. Elle est enregistrée dans votre carte.':'J’ai bien reçu votre photo. Elle est enregistrée dans votre carte.');
+    if(pendingPhoto?.slot===event.detail)resumeDialogue();
+  });
+  form.addEventListener('mys-photo-failed',event=>{
+    if(pendingPhoto?.slot!==event.detail)return;
+    pendingPhoto.failed=true;
+    guideStatus.textContent='La réception de la photo n’a pas été confirmée. Vous pouvez réessayer ou choisir une autre image.';
+    if(photoActions.querySelector('[data-retry]'))return;
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='button button--ghost';retry.dataset.retry='';
+    retry.textContent='Réessayer l’enregistrement';
+    retry.addEventListener('click',async()=>{
+      if(!pendingPhoto||!pendingPhoto.failed)return;
+      pendingPhoto.failed=false;
+      const saved=await flushDraftChanges();
+      if(!saved&&pendingPhoto)pendingPhoto.failed=true;
+    });
+    photoActions.append(retry);
+  });
   const complete=()=>{
     if(closed)return;
     closed=true;
+    if(pendingPhoto)resumeDialogue();
     finish.hidden=true;
     storyForm.hidden=true;
     reveal.hidden=false;
@@ -394,7 +473,10 @@ if(storyGuide&&form){
     try{
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
       const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify({step:selected,message:text,history:history.slice(-6)})});
-      if(!answer.ok)throw new Error('Guide indisponible');
+      if(!answer.ok){
+        const reason={429:'Le guide a atteint sa limite de demandes. Réessayez plus tard.',409:'Le brouillon est verrouillé ou a changé. Vérifiez son état avant de réessayer.',404:'Le guide ou ce brouillon est indisponible.',503:'Le service de rédaction est momentanément indisponible.'};
+        throw new Error(reason[answer.status]||'Le serveur ne peut pas répondre pour le moment.');
+      }
       const data=await answer.json();
       if(!data||typeof data.reply!=='string')throw new Error('Réponse invalide');
       loading.remove();
@@ -416,14 +498,16 @@ if(storyGuide&&form){
       if(Array.from(step.options).some(o=>o.value===data.next))step.value=data.next;
       if(!skip&&promptBox.value.trim()===text.trim())promptBox.value='';
       if(data.next==='review'){message('assistant',data.reply);complete();}
-      else {
+      else if(!offerPhoto(data.photoOffer,data.reply)){
         message('assistant',data.reply);
-        if(data.patch?.familyStory||data.patch?.decorStory||/\bphotos?\b/i.test(data.reply))photoTools.open=true;
         showChoices(data.needsDetail===true);
       }
-    }catch{
+    }catch(error){
       loading.remove();
-      message('assistant','Je n’ai pas pu répondre cette fois. Vos mots sont toujours dans le champ. Vous pouvez réessayer ou continuer sans le guide.');
+      if(!promptBox.value.trim())promptBox.value=text;
+      const reason=error instanceof TypeError?'La connexion a été interrompue.':error.message;
+      guideStatus.textContent=reason+' Votre réponse est conservée ici.';
+
     }finally{
       controls.forEach(x=>x.disabled=false);busy=false;
     }

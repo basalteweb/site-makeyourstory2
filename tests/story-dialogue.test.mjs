@@ -144,3 +144,38 @@ test('la direction choisit un monde, un placement de photo et un rythme sans dem
  const fallback=await storyTurn(storyTurnInput(raw,state),{env,fetchImpl:async()=>{throw new Error('test réseau');}});
  assert.deepEqual(fallback.patch,{artWorld:'lumieres',artLayout:'illustration',artPace:'intime',artOrder:'souvenirs'});
 });
+
+test('le guide pose une question liée aux mots du client et limite la relance à un tour', async()=>{
+  const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test'};
+  const ask=(data,answer)=>storyTurn(storyTurnInput(data,{audience:'mes amis'}),{
+    env,fetchImpl:async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify(answer)}]}]})})
+  });
+  const reply='Quel clin d’œil ferait sourire vos amis ?';
+  const vague={reply,next:'family',patch:{}};
+  const turn=await ask({step:'family',message:'Un petit truc entre nous'},vague);
+  assert.equal(turn.next,'family');
+  assert.deepEqual(turn.patch,{});
+  assert.ok(turn.reply.includes(reply));
+  const history=[{role:'assistant',text:turn.reply}];
+  const repeated=await ask({step:'family',message:'Une blague entre nous',history},vague);
+  assert.equal(repeated.next,'decor');
+  assert.equal(repeated.patch.familyStory,undefined);
+  const personal='Voulez-vous ajouter un mot sur votre vieille radio ?';
+  const concrete=await ask({step:'family',message:'On gardera notre vieille radio.',history},
+    {reply:personal,next:'decor',patch:{familyStory:'On gardera notre vieille radio.'}});
+  assert.ok(concrete.reply.includes(personal));
+  assert.equal(concrete.next,'decor');
+});
+
+test('propose la photo liée au chapitre et tient compte des images déjà enregistrées',async()=>{
+  const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test'};
+  const photoQuestion='Avez-vous une photo de l’étoile de Mamie ?';
+  const fetchImpl=async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({
+    reply:'Souhaitez-vous un mot des lutins ?',next:'letters',patch:{decorStory:'Mamie garde notre étoile.'},photoQuestion
+  })}]}]})});
+  for(const present of [false,true]){
+    const data=storyTurnInput({step:'decor',message:'Mamie garde notre étoile.'},{},{photo:true,secondPhoto:present});
+    const result=await storyTurn(data,{env,fetchImpl});
+    assert.deepEqual(result.photoOffer,present?undefined:{slot:'venue_photo',question:photoQuestion});
+  }
+});
