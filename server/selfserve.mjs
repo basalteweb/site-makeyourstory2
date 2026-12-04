@@ -7,16 +7,8 @@ import { assert, checked, cookies, dateValue, digest, emailAddress, integer, mac
 import { limited, loginMail } from './auth.mjs';
 import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, post, submit } from './ui.mjs';
 
-const templates = Object.freeze({
-  eternite: { name:'Éternité', product:'mariage', amount:1490, category:'mariage', css:'/assets/mys-eternite.css',
-    sample:{ title:'Camille & Julien', message:'Nous serions heureux de vous retrouver pour célébrer notre mariage, entourés de ceux qui comptent le plus pour nous.',
-      signature:'Camille et Julien', date:'2027-06-26', location:'Domaine des Tilleuls', photoUrl:'/images/demo-mariage-01.webp', venuePhotoUrl:'/images/demo-mariage-02.webp',
-      story:'Tout a commencé par un café qui devait durer dix minutes. Il y a eu des voyages, des matins ordinaires devenus précieux, et un jour cette évidence : nous voulions écrire la suite ensemble.',
-      program:'15 h 30 · La cérémonie — Un premier oui sous les tilleuls.\n17 h 00 · Le cocktail — Un verre dans le jardin, le temps de se retrouver.\n20 h 00 · Le dîner — À table, à la lumière des bougies.\n22 h 30 · La fête — On compte sur vous pour ouvrir la piste.',
-      address:'Durtol, Puy-de-Dôme, France', details:'Prévoyez une petite veste pour la soirée dans le jardin. Un parking est prévu à l’entrée du domaine.' } },
-  'joyeuses-fetes': { name:'Joyeuses fêtes', product:'anniversaire', amount:990, category:'voeux', css:'/assets/mys-fetes.css',
-    sample:{ title:'Joyeuses fêtes', message:'Que cette fin d’année soit pleine de douceur, de lumière et de beaux moments ensemble.', signature:'La famille Martin' } }
-});
+import { templates } from './selfserve-catalogue.mjs';
+
 const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:2,fields:16,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
 async function cleanPhoto(file) {
   if(!file) return null;
@@ -37,7 +29,7 @@ export const draftReturnName = (config) => config.live ? '__Host-mys_draft_retur
 const cookieOptions = (config) => ({ httpOnly:true, secure:config.live, sameSite:'lax', path:'/' });
 const pathTo = (id) => `/creer/brouillons/${id}`;
 const publicTo = (key) => `/i/${key}`;
-const monthsFor = async (tx) => integer((await one(tx,"select value from settings where key='publication_months'"))?.value || '12',1,60);
+export const monthsFor = async (tx) => integer((await one(tx,"select value from settings where key='publication_months'"))?.value || '12',1,60);
 const fields = (data, template) => ({
   title:value(data.title,76,true), message:value(data.message,650), signature:value(data.signature,72),
   date:dateValue(data.date), location:value(data.location,110),

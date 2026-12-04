@@ -30,7 +30,7 @@ async function expectStatus(r,status) {
 }
 test('MakeYourStory self-serve: draft, private media, verified payment, publication and duplicate event',async(t)=>{
   const storage=await mkdtemp(join(tmpdir(),'mys-selfserve-'));
-  const config=configFrom({APP_MODE:'test',APP_URL:origin,MEDIA_DIR:storage,SELFSERVE_ENABLED:'true',CHECKOUT_ENABLED:'true',
+  const config=configFrom({APP_MODE:'test',APP_URL:origin,MEDIA_DIR:storage,SELFSERVE_ENABLED:'true',LEGACY_CHECKOUT_ENABLED:'false',CHECKOUT_ENABLED:'true',
     STRIPE_API_KEY:'sk_test_fake_only',STRIPE_WEBHOOK_SECRET:secret});
   const sdk=new Stripe(config.stripeKey);
   let checkout, created=0, expireCount=0;
@@ -55,7 +55,7 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   const alice=customer(), aliceElsewhere=customer(), anon=customer();
 
   const home=await (await expectStatus(await alice('/'),200)).text();
-  assert.match(home,/href="\/creer\/">Créer mon faire-part gratuitement/);
+  assert.match(home,/href="\/faire-parts\.html">Découvrir les modèles/);
   const catalog=await (await expectStatus(await alice('/creer/'),200)).text();
   assert.match(catalog,/Éternité/);assert.match(catalog,/Joyeuses fêtes/);
   const marriageCatalog=await (await expectStatus(await alice('/creer/?evenement=mariage'),200)).text();
@@ -156,6 +156,23 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   assert.match(accountOrder,/Reçu de paiement Stripe/);
   assert.match(accountOrder,/14,90/);
   assert.match(accountOrder,new RegExp(draft));
+  for (const route of ['/','/faire-parts.html','/tarifs.html','/comment-ca-marche.html','/faq.html','/contact.html','/a-propos.html','/professionnels.html']) {
+    const view=await (await expectStatus(await anon(route),200)).text();
+    assert.match(view,/mys-vitrine\.css/);
+    assert.doesNotMatch(view,/Album Émotion|album-emotion\.html|72 heures/);
+    if (['/','/faire-parts.html','/tarifs.html'].includes(route)) {
+      assert.match(view,/Joyeuses fêtes/);assert.match(view,/Éternité/);
+      assert.match(view,/9,90/);assert.match(view,/14,90/);
+    }
+  }
+  for(const path of ['/album-emotion.html','/categories/anniversaire.html','/stories/demo/album-emotion.html','/exemples.html']) {
+    const retired=await expectStatus(await anon(path),302);
+    assert.equal(retired.headers.get('location'),'/faire-parts.html');
+  }
+  const sitemap=await (await expectStatus(await anon('/sitemap.xml'),200)).text();
+  assert.doesNotMatch(sitemap,/album-emotion/);
+  assert.match(sitemap,/tarifs.html/);
+  await expectStatus(await anon('/stories/demo/mariage.html'),200);
   const terms=await (await expectStatus(await anon('/cgv.html'),200)).text();
   assert.match(terms,/Création dans le studio/);
   assert.match(terms,/Création réalisée pour vous/);

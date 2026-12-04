@@ -8,7 +8,8 @@ import { openDatabase, customerByEmail, many, one } from './db.mjs';
 import { authMiddleware } from './auth.mjs';
 import { stripePayments } from './payments.mjs';
 import { commerce } from './commerce.mjs';
-import { selfserveRoutes, pruneSelfserveDrafts } from './selfserve.mjs';
+import { selfserveRoutes, pruneSelfserveDrafts, monthsFor } from './selfserve.mjs';
+import { renderStudioVitrine, studioRetired, studioSitemap, studioVitrineHas, studioVitrineLegal } from './public-studio.mjs';
 import { clientPortal } from './portal.mjs';
 import { adminPortal } from './admin.mjs';
 import { guestRsvp } from './rsvp.mjs';
@@ -111,6 +112,12 @@ export async function createApp(config = configFrom(), { stripeClient } = {}) {
     const segments=req.params.site || [];
     const path = segments.join('/') || 'index.html';
     assert(segments.every(s=>/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(s)),404,'Page introuvable.');
+    const studioShowcase=config.selfserveEnabled && !config.legacyCheckout;
+    if(studioShowcase && (['stories/demo','stories/demo/index.html','stories/demo/album-emotion.html'].includes(path) ||
+      /^categories\/[a-z-]+\.html$/.test(path))) return res.redirect(302,'/faire-parts.html');
+    if(studioShowcase && studioRetired.has(path)) return res.redirect(302,studioRetired.get(path));
+    if(studioShowcase && path==='sitemap.xml')return res.type('application/xml').send(studioSitemap());
+
     const publicFolder = publicFolders.some(p=>path.startsWith(p));
     const ext=extname(path);
     const filePath=resolve(root,path);
@@ -118,10 +125,14 @@ export async function createApp(config = configFrom(), { stripeClient } = {}) {
       return new Promise((resolve,reject) => res.sendFile(filePath,{maxAge:3600000,dotfiles:'deny'},error=>error?reject(error):resolve()));
     }
     const documentPath = path === 'stories/demo' ? 'stories/demo/index.html' : path;
-    if (!documentPath.endsWith('.html') || !(publicFolder || segments.length<=1)) return missingPage(req,res);
+    if (!documentPath.endsWith('.html') || !(publicFolder || segments.length<=1)) return missingPage(req,res,studioShowcase);
+    const newPage=studioShowcase&&studioVitrineHas(path);
     let doc;
+    if(newPage&&!studioVitrineLegal(path)) {
+      doc=renderStudioVitrine(path,{months:['faq.html','tarifs.html'].includes(path)?await monthsFor(db):undefined});
+    } else {
     try { doc=await readFile(resolve(root,documentPath),'utf8'); }
-    catch(e) { if(e.code==='ENOENT') return missingPage(req,res); throw e; }
+    catch(e) { if(e.code==='ENOENT') return missingPage(req,res,studioShowcase); throw e; }
     if (path === 'index.html' && config.selfserveEnabled) {
       doc=doc.replace(/<!-- MYS_SELFSERVE_HERO_START -->[\s\S]*?<!-- MYS_SELFSERVE_HERO_END -->/,`
         <p class="hero-lead">Créez gratuitement votre <strong>faire-part ou votre carte de vœux</strong>.
@@ -160,6 +171,11 @@ export async function createApp(config = configFrom(), { stripeClient } = {}) {
         return amount == null ? 'sur demande' : format.format(amount/100)+suffix;
       });
     }
+    if(newPage) {
+      const legalContent=assert(doc.match(/<main\b[\s\S]*?<\/main>/i)?.[0],500,'Informations légales indisponibles.');
+      doc=renderStudioVitrine(path,{legalContent});
+    }
+    }
     res.set('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'");
     res.status(path==='404.html'?404:200).type('html').send(doc);
   });
@@ -197,7 +213,8 @@ export async function createApp(config = configFrom(), { stripeClient } = {}) {
   return { app,db,work };
 }
 
-async function missingPage(req,res) {
+async function missingPage(req,res,studioShowcase=false) {
+  if(studioShowcase)return res.status(404).type('html').send(renderStudioVitrine('404.html'));
   const html=await readFile(resolve(root,'404.html'),'utf8');
   res.status(404).type('html').send(html);
 }

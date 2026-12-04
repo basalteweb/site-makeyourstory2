@@ -6,13 +6,14 @@ export const fetesDefaults = Object.freeze({
   signature: 'Avec toute notre affection',
 });
 
-function branch() {
-  const shape = 'M5 267C83 235 123 172 183 49';
-  const needles = Array.from({ length: 14 }, (_, i) => {
-    const x = 33 + i * 10, y = 257 - i * 11;
-    return `M${x} ${y}q-30 -17 -34 -44 M${x} ${y}q32 -1 52 -33`;
-  }).join(' ');
-  return `<svg viewBox="0 0 230 280" class="mf-branch" aria-hidden="true" focusable="false"><path class="mf-sprig" d="${shape} ${needles}"/><path class="mf-gilt" d="M37 249q54-9 111-100m-25 43q21-24 40-24m-29 12q-10-25-3-50m25 15q14-11 23-25"/><g class="mf-berries"><circle cx="165" cy="164" r="5"/><circle cx="174" cy="157" r="3"/><circle cx="132" cy="126" r="4"/><circle cx="175" cy="120" r="4"/></g></svg>`;
+function winterSeal() {
+  return `<svg viewBox="0 0 74 74" class="mf-seal-art" aria-hidden="true" focusable="false">
+    <circle cx="37" cy="37" r="31.5" fill="none" stroke="currentColor" opacity=".48"/>
+    <circle cx="37" cy="37" r="27.5" fill="none" stroke="currentColor" stroke-dasharray="1 3" opacity=".6"/>
+    <path d="M37 18l3.2 14.8L55 37l-14.8 3.2L37 56l-4.2-15.8L19 37l13.8-4.2z" fill="currentColor"/>
+    <path d="M26 26l4 4m14 14 4 4m0-22-4 4M30 44l-4 4" stroke="currentColor" stroke-linecap="round" opacity=".62"/>
+    <circle cx="37" cy="37" r="2" fill="#18332b"/>
+  </svg>`;
 }
 
 function safePhoto(value) {
@@ -31,8 +32,9 @@ export function renderFetes(contents = {}) {
     : contents.date;
   return `<article class="mf-card${photo ? ' mf-with-photo' : ''}" aria-label="Carte de fêtes">
     <div class="mf-hero">
-      <div class="mf-frame" aria-hidden="true"><div class="mf-corner mf-corner-top">${branch()}</div><div class="mf-corner mf-corner-bottom">${branch()}</div><span class="mf-spark mf-spark-one">✦</span><span class="mf-spark mf-spark-two">✧</span><span class="mf-spark mf-spark-three">✧</span></div>
-      <div class="mf-copy"><span class="mf-seal" aria-hidden="true">✷</span><p class="mf-kicker" data-mys-label="Surtitre">${e(contents.kicker || 'Un hiver à partager')}</p>
+      <div class="mf-frame" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      <div class="mf-nightlights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="mf-copy"><span class="mf-seal" aria-hidden="true">${winterSeal()}</span><p class="mf-kicker" data-mys-label="Surtitre">${e(contents.kicker || 'Un hiver à partager')}</p>
       <h1 class="mf-title" data-mys-label="Titre principal">${e(title)}</h1><span class="mf-rule" aria-hidden="true">✦</span>
       <p class="mf-message" data-mys-label="Message de fêtes">${e(message)}</p>
       ${date || contents.location ? `<div class="mf-practical">${date ? `<p data-mys-label="Date">${e(date)}</p>` : ''}${contents.location ? `<p data-mys-label="Lieu">${e(contents.location)}</p>` : ''}</div>` : ''}

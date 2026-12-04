@@ -8,7 +8,7 @@ export const demoExample = {
 };
 export function holidayDemo() {
   return `<!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Joyeuses fêtes, modèle de carte numérique MakeYourStory."><title>Joyeuses fêtes · MakeYourStory</title><link rel="stylesheet" href="../../assets/mys-fetes.css"></head>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Joyeuses fêtes, modèle de carte numérique MakeYourStory."><title>Joyeuses fêtes · MakeYourStory</title><link rel="stylesheet" href="../../assets/mys-fetes.css?v=20261204-hiver"></head>
 <body style="margin:0;background:#102d25"><main>${renderFetes(demoExample)}</main></body></html>
 `.replace(/^[ \t]+$/gm, '');
 }
