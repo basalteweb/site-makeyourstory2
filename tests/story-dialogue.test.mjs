@@ -28,7 +28,7 @@ test('service IA : correctif de chapitre limité, sans média, sans stockage, cl
 test('plutôt festif et je ne sais pas donnent un message sans autre question de ton',async()=>{
  const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'synthetic-unit-fixture',MYS_DIALOGUE_MODEL:'test-model'};
  const fetchImpl=async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({reply:'Quel mot ou quelle ambiance festive voudriez-vous ?',patch:{message:null},next:'opening'})}]}]})});
- for(const message of ['plutôt festif','je ne sais pas','Pour ma famille.','Proposez-moi un message festif.']){
+ for(const message of ['plutôt festif','je ne sais pas','Proposez-moi un message festif.']){
   const result=await storyTurn(storyTurnInput({step:'opening',message},{}),{env,fetchImpl});
   assert.ok(result.patch.message);
   assert.equal(result.next,'family');
@@ -60,4 +60,22 @@ test('un souvenir concret survit à une sortie passe-partout et aux consignes re
  const a=await storyTurn(storyTurnInput({step:'decor',message},{}),{env,fetchImpl});
  assert.deepEqual(a.patch,{decorStory:message});
  assert.equal(a.next,'letters');
+});
+test('choisir pour mes amis précise le destinataire, pas le contenu du message',async()=>{
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test-model'};
+ const noCall=async()=>assert.fail('Choisir un destinataire ne doit pas appeler le modèle');
+ const answer=await storyTurn(storyTurnInput({step:'opening',message:'Pour mes amis.'},{}),{env,fetchImpl:noCall});
+ assert.equal(answer.next,'family');
+ assert.deepEqual(answer.patch,{audience:'mes amis'});
+ assert.match(answer.reply,/Quel moment passé ensemble/);
+ assert.doesNotMatch(answer.reply,/message est prêt/);
+ const skip=await storyTurn(storyTurnInput({step:'family',message:'Passer'},answer.patch),{env,fetchImpl:noCall});
+ assert.match(skip.patch.message,/fêtes les amis/);
+ assert.equal(skip.next,'decor');
+ const details=await storyTurn(storyTurnInput({step:'family',message:'On a raté le dernier métro tous ensemble.'},answer.patch),{env,fetchImpl:async(_url,options)=>{
+   assert.equal(JSON.parse(JSON.parse(options.body).input).current.audience,'mes amis');
+   return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{message:'À tous mes amis, vivement nos prochaines soirées ensemble !',familyStory:'On a raté le dernier métro tous ensemble.'}})}]}]})};
+ }});
+ assert.match(details.patch.message,/amis/);
+ assert.match(details.patch.familyStory,/dernier métro/);
 });

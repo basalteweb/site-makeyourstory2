@@ -22,7 +22,7 @@ if [[ "$previous" == "$rev" ]]; then
   echo 'GUIDE_SOUVENIRS_EN_LIGNE'; exit 0
 fi
 gitp merge-base --is-ancestor "$previous" "$rev"
-[[ "$previous" == 682921a6cce82d45eb4017c65520617e8fb218d8 || "$previous" == eff2e241afa6a7c5e065e8b3436cafe27dcaa769 || "$previous" == e0fcf9fa7a0f5ee25d95249d7cc051c05027299f ]]
+[[ "$previous" == 9481c0e26ed0ca294b474abf25348ac06196d7c2 || "$previous" == 682921a6cce82d45eb4017c65520617e8fb218d8 || "$previous" == eff2e241afa6a7c5e065e8b3436cafe27dcaa769 || "$previous" == e0fcf9fa7a0f5ee25d95249d7cc051c05027299f ]]
 test -z "$(gitp diff --name-only "$previous" "$rev" -- db)"
 test "$(gitp show "$rev:server/selfserve-catalogue.mjs" | grep -c 'amount:990,')" = 2
 check_http / >/dev/null
@@ -92,7 +92,7 @@ second=$(make_draft)
 [[ "$first" == "$origin"/creer/brouillons/* && "$first" == "$second" ]]
 studio=$(curl_live -b "$scratch/cookies" "$first")
 grep -q 'mys-creation-stage--conversation' <<<"$studio"
-grep -q 'mys-selfserve.js?v=20261204-souvenirs-vivants' <<<"$studio"
+grep -q 'mys-selfserve.js?v=20261204-guide-conversation' <<<"$studio"
 grep -q 'name="decorHeading"' <<<"$studio"
 grep -q 'mys-selfserve.css?v=20261204-studio-pc' <<<"$studio"
 resumption=$(curl_live -b "$scratch/cookies" "$origin/creer/modeles/joyeuses-fetes")

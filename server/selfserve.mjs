@@ -39,7 +39,7 @@ const fields = (data, template) => ({
   ...(template==='eternite' ? {
     story:value(data.story,1600), program:value(data.program,1400), address:value(data.address,220), details:value(data.details,1200)
   } : template==='joyeuses-fetes'?{
-    familyHeading:value(data.familyHeading,64), familyStory:value(data.familyStory,600), decorHeading:value(data.decorHeading,64), decorStory:value(data.decorStory,550),
+    audience:['mes amis','ma famille'].includes(data.audience)?data.audience:'', familyHeading:value(data.familyHeading,64), familyStory:value(data.familyStory,600), decorHeading:value(data.decorHeading,64), decorStory:value(data.decorStory,550),
     elvesNote:value(data.elvesNote,700), santaNote:value(data.santaNote,850)
   } : {})
 });
@@ -63,7 +63,7 @@ async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl 
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-souvenirs-vivants"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-guide-conversation"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -325,7 +325,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +mediaRemoval('photo','retirer_photo','Retirer la photo actuelle',d.has_photo)
       +(t.category==='mariage'?'<label class="px-field"><span>Le lieu de la cérémonie (facultatif)</span><small>Église, mairie ou domaine : une photo horizontale avec le lieu bien visible. 8 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>'
         +mediaRemoval('venue_photo','retirer_venue_photo','Retirer la photo du lieu',d.has_venue_photo):
-        '<details class="mys-studio-sections" open><summary>Votre Noël en deux souvenirs (facultatif)</summary>'
+        hidden('audience',c.audience||'')+'<details class="mys-studio-sections" open><summary>Votre Noël en deux souvenirs (facultatif)</summary>'
          +field('Titre du premier chapitre (facultatif)','familyHeading',c.familyHeading,'text','maxlength="64" placeholder="Ceux qui comptent"')
         +area('Un souvenir avec vos proches','familyStory',c.familyStory,'maxlength="600" spellcheck="true" rows="4" placeholder="Le petit moment qu’on n’a pas envie d’oublier…"')
         +'<label class="px-field"><span>Votre décor de Noël (facultatif)</span><small>Sapin, table, lumières de la maison ou une décoration qui a une histoire. 8 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>'

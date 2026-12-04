@@ -360,12 +360,12 @@ if(storyGuide&&form){
       let changed=0, protectedEdits=0;
       for(const [key,value] of Object.entries(data.patch||{})){
         const control=form.elements.namedItem(key);
-        if(!control||(!['text','textarea'].includes(control.type))||typeof value!=='string')continue;
+        if(!control||(!['text','textarea'].includes(control.type)&&!(key==='audience'&&control.type==='hidden'))||typeof value!=='string')continue;
         if(control.value!==before.get(key)){protectedEdits++;continue;}
         if(control.value!==value){
           control.value=value;
           control.dispatchEvent(new Event('input',{bubbles:true}));
-          changed++;
+          if(key!=='audience')changed++;
         }
       }
       if(changed)finish.hidden=false;
