@@ -56,7 +56,7 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   const alice=customer(), aliceElsewhere=customer(), anon=customer();
 
   const home=await (await expectStatus(await alice('/'),200)).text();
-  assert.match(home,/href="\/faire-parts\.html">Découvrir les modèles/);
+  assert.match(home,/href="#occasions">Choisir mon occasion/);
   const catalog=await (await expectStatus(await alice('/creer/'),200)).text();
   assert.match(catalog,/Éternité/);assert.match(catalog,/Joyeuses fêtes/);
   const marriageCatalog=await (await expectStatus(await alice('/creer/?evenement=mariage'),200)).text();

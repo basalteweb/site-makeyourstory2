@@ -1,15 +1,17 @@
 import { escapeHtml as e, euro } from './ui.mjs';
+import {occasions} from './occasion-designs.mjs';
 import { templates } from './selfserve-catalogue.mjs';
 
 const base='https://makeyourstory.fr';
 const links={models:'/faire-parts.html',prices:'/tarifs.html',guide:'/comment-ca-marche.html',faq:'/faq.html',studio:'/creer/'};
 const models=[
+  ...Object.entries(occasions).map(([slug,t])=>({slug,event:t.category,tag:t.label,desc:t.sample.message,kind:t.category,image:t.image})),
   {slug:'joyeuses-fetes',event:'voeux',tag:'Carte de vœux · Hiver',desc:'Votre famille, votre sapin, vos mots. Faites défiler vos souvenirs sous les lumières de Noël, avec, si vous le souhaitez, une lettre du pôle Nord.',kind:'winter',image:'/assets/mys-fetes-decor.webp?v=20261204-hiver'},
   {slug:'eternite',event:'mariage',tag:'Faire-part · Mariage',desc:'Une invitation à dérouler. Vos prénoms, vos photos, le programme et le lieu de votre journée prennent vie en plusieurs chapitres.',kind:'wedding',image:'/images/demo-mariage-hero.webp'}
 ];
 const data={
-  'index.html':{title:'Des moments qui méritent mieux qu’un message',description:'Créez gratuitement un faire-part de mariage ou une carte de vœux. Voyez votre création avant de payer et partagez-la par lien ou QR code.'},
-  'faire-parts.html':{title:'Choisissez votre univers',description:'Découvrez Joyeuses fêtes et Éternité. Deux modèles, deux univers, à personnaliser gratuitement.'},
+  'index.html':{title:'Des moments qui méritent mieux qu’un message',description:'Créez une invitation, un faire-part ou une déclaration avec vos mots et vos photos. Voyez votre création avant de payer et partagez-la par lien ou QR code.'},
+  'faire-parts.html':{title:'Choisissez votre univers',description:'Mariage, naissance, anniversaire, Noël, déclaration ou invitation libre. Ouvrez un modèle pour découvrir son univers.'},
   'tarifs.html':{title:'Un prix clair. Aucun abonnement.',description:'Le studio et l’aperçu sont gratuits. Un paiement unique par création, uniquement au moment de publier.'},
   'comment-ca-marche.html':{title:'De vos premiers mots au premier partage',description:'Choisissez un modèle, personnalisez, vérifiez l’aperçu puis publiez quand il vous plaît.'},
   'faq.html':{title:'Les réponses, simplement',description:'Création, photos, connexion, paiement, lien et QR code : les réponses aux questions les plus fréquentes.'},
@@ -37,7 +39,7 @@ const action=(text,href,kind='primary')=>`<a class="sv-button sv-button--${kind}
 const eyebrow=text=>`<p class="sv-eyebrow">${e(text)}</p>`;
 const stepData=[
   ['Choisissez un modèle','Ouvrez une démonstration. Sélectionnez l’univers qui ressemble à votre événement.'],
-  ['Ajoutez vos mots et vos photos','Personnalisez à votre rythme sur téléphone ou ordinateur. Votre brouillon et son aperçu restent privés.'],
+  ['Racontez votre histoire','Le guide rebondit sur vos mots. Photographiez un détail ou choisissez une image dans votre galerie, puis découvrez votre création.'],
   ['Vérifiez, puis publiez','Pas de compte à créer ni de lien de connexion à ouvrir. Payez uniquement si l’aperçu vous plaît. Après Stripe, le lien et le QR code s’affichent sur le site.']
 ];
 function steps() {
@@ -57,22 +59,16 @@ function intro(path,tag,inside=''){
   const page=data[path];
   return `<section class="sv-intro sv-wrap">${eyebrow(tag)}<h1>${e(page.title)}</h1>${page.description?`<p>${e(page.description)}</p>`:''}${inside}</section>`;
 }
-const home=()=>`<section class="sv-home-hero">
-  <div class="sv-home-bg" aria-hidden="true"></div>
-  <div class="sv-home-content sv-wrap"><p class="sv-eyebrow sv-season"><span></span> Collections d’hiver</p>
-  <h1>Les beaux moments<br>se <em>partagent.</em></h1>
-  <p>Un faire-part de mariage qui se déroule comme votre histoire. Une carte de vœux qui fait entrer un peu de magie dans l’hiver. Créez la vôtre, gratuitement, avant de décider de la publier.</p>
-  <div class="sv-actions">${action('Découvrir les modèles',links.models)}${action('Voir Joyeuses fêtes','/creer/modeles/joyeuses-fetes','ghost')}</div>
-  <div class="sv-home-proof"><span>Aucun paiement pour créer</span><span>Sur téléphone et ordinateur</span><span>Lien et QR après paiement</span></div></div>
-  <span class="sv-home-scene" aria-hidden="true">01 / COLLECTION D’HIVER</span>
-</section>
-<section class="sv-wrap sv-section"><div class="sv-section-head">${eyebrow('Deux univers, votre histoire')}<h2>Choisissez l’émotion.<br><em>Ajoutez vos mots.</em></h2></div>${cards()}</section>
-<section class="sv-wrap sv-section sv-process"><div class="sv-section-head">${eyebrow('À votre rythme')}<h2>Créez d’abord.<br><em>Payez seulement si ça vous plaît.</em></h2></div>${steps()}</section>`;
+const home=()=>`<section class="atelier-home sv-wrap"><div><h1>Pour les mots<br>qui <em>comptent.</em></h1>
+<p class="atelier-lead">Une rencontre, une naissance, une fête à préparer. Racontez votre histoire et composez avec le guide IA une carte qui vous ressemble.</p>
+<div class="sv-actions">${action('Choisir mon occasion','#occasions')}</div><p>Aperçu privé gratuit · Paiement à la publication</p></div>
+<figure class="atelier-cover"><img src="/images/hero-couple.webp" alt="Un couple dans l’univers de la collection" fetchpriority="high"><figcaption>À toi, avec mes mots.</figcaption></figure></section>
+<section class="sv-wrap sv-section" id="occasions"><div class="sv-section-head"><h2>Quelle est <em>votre occasion ?</em></h2></div><div class="atelier-gallery">${models.map(m=>`<a href="/creer/modeles/${m.slug}"><img src="${m.image}" alt="" loading="lazy"><small>${e(m.tag)}</small><strong>${e(templates[m.slug].name)}</strong></a>`).join('')}</div></section>`;
 function faq(months) {
   const questions=[
     ['Puis-je essayer avant de payer ?','Oui. Choisissez votre modèle, modifiez les textes, ajoutez vos photos et regardez la création complète. Le paiement sert à publier la version que vous avez validée.'],
     ['Faut-il créer un compte ?', 'Non. Aucun compte ni lien de connexion. Après paiement, le lien et le QR sont affichés et envoyés à l’adresse indiquée avec la confirmation. Si vous changez d’appareil, utilisez le code personnel de reprise fourni sur le site. Les invités n’ont besoin ni de compte ni d’e-mail.'],
-    ['Quelles photos puis-je ajouter ?', 'Les photos JPG, PNG ou WebP sont acceptées jusqu’à 5 Mo chacune. Le modèle mariage propose un espace pour votre portrait à deux et un autre pour le lieu. Pour les fêtes, deux emplacements sont prévus : la famille et les décorations. Les photos sont facultatives.'],
+    ['Quelles photos puis-je ajouter ?', 'Vous pouvez ajouter deux photos facultatives de 8 Mo chacune en JPG, PNG, WebP ou AVIF. Depuis le guide, choisissez une image ou prenez une photo. Vous pouvez ensuite la confier à l’IA pour sa légende et son emplacement.'],
     ['Comment partager le résultat ?', 'Une fois le paiement confirmé, ouvrez, copiez ou partagez le lien. Le QR code s’affiche au même endroit et peut être téléchargé. Toute personne à qui vous transmettez le lien peut le consulter.'],
     ['Combien de temps mon lien fonctionne-t-il ?', `La durée actuellement proposée est de ${months} mois après publication. Vérifiez la durée exacte rappelée sur votre aperçu avant de payer.`],
     ['Puis-je changer ma création après le paiement ?', 'La version publiée est celle que vous validez avant de payer. Vérifiez les prénoms, le lieu et la date dans l’aperçu. Vous pouvez retirer la création de la publication depuis votre espace.'],
@@ -99,7 +95,7 @@ export function renderStudioVitrine(path,{months=12,legalContent=''}={}){
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${e(title)}</title><meta name="description" content="${e(copy.description||copy.title)}"><link rel="canonical" href="${e(canonical)}"><meta name="theme-color" content="#111a16">${path==='404.html'||path==='merci.html'?'<meta name="robots" content="noindex,nofollow">':''}
   <meta property="og:type" content="website"><meta property="og:title" content="${e(title)}"><meta property="og:description" content="${e(copy.description||copy.title)}"><meta property="og:image" content="${base}/assets/mys-fetes-decor.webp?v=20261204-hiver">
-  <link rel="stylesheet" href="/assets/mys-vitrine.css?v=20261204-hiver"></head><body class="sv">
+  <link rel="stylesheet" href="/assets/mys-vitrine.css?v=20261204-hiver"><link rel="stylesheet" href="/assets/mys-atelier.css"></head><body class="sv">
   <a class="sv-skip" href="#contenu">Aller au contenu</a>
   <header class="sv-top"><div class="sv-wrap sv-header-row"><a href="/" class="sv-brand" aria-label="MakeYourStory, accueil"><span aria-hidden="true">✧</span>MakeYourStory</a>
   <nav aria-label="Navigation principale"><a href="${links.models}">Modèles</a><a href="${links.prices}">Tarifs</a><a href="${links.guide}">Comment ça marche</a><a href="/espace/">Mon espace</a></nav></div></header>

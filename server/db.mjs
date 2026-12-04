@@ -33,7 +33,7 @@ export async function openDatabase(config) {
     close = () => db.close();
   }
   if (config.migrate) {
-    const [schema, deliveryMigration, studioMigration, guestMigration, intakeMigration, guidedStudioMigration, professionalMigration, professionalBillingMigration, selfserveMigration, venueMigration] = await Promise.all([
+    const [schema, deliveryMigration, studioMigration, guestMigration, intakeMigration, guidedStudioMigration, professionalMigration, professionalBillingMigration, selfserveMigration, venueMigration, occasionMigration] = await Promise.all([
       readFile(new URL('../db/001-initial.sql', import.meta.url), 'utf8'),
       readFile(new URL('../db/002-delivery-hours.sql', import.meta.url), 'utf8'),
       readFile(new URL('../db/003-studio.sql', import.meta.url), 'utf8'),
@@ -43,7 +43,8 @@ export async function openDatabase(config) {
       readFile(new URL('../db/007-professionals.sql', import.meta.url), 'utf8'),
       readFile(new URL('../db/008-professional-billing.sql', import.meta.url), 'utf8'),
       readFile(new URL('../db/009-selfserve.sql', import.meta.url), 'utf8'),
-      readFile(new URL('../db/010-selfserve-venue.sql', import.meta.url), 'utf8')
+      readFile(new URL('../db/010-selfserve-venue.sql', import.meta.url), 'utf8'),
+      readFile(new URL('../db/011-occasion-templates.sql', import.meta.url), 'utf8')
     ]);
     await transaction(async (tx) => {
       await tx.query('select pg_advisory_xact_lock(1637992218)');
@@ -69,6 +70,8 @@ export async function openDatabase(config) {
       else await tx.query(selfserveMigration);
       if(tx.exec) await tx.exec(venueMigration);
       else await tx.query(venueMigration);
+      if(tx.exec) await tx.exec(occasionMigration);
+      else await tx.query(occasionMigration);
     });
   }
   if (!config.databaseUrl) await query('set search_path to makeyourstory, pg_catalog');

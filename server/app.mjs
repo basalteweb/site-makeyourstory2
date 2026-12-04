@@ -82,7 +82,7 @@ export async function createApp(config = configFrom(), { stripeClient } = {}) {
       // Some browsers omit Origin for this same-origin multipart fetch.
       // Limit the fallback to the authenticated/private editor route, not ordinary POSTs.
       if(sentOrigin===undefined && req.method==='POST' && req.get('x-studio')==='1'
-          && req.get('sec-fetch-site')==='same-origin' && /^\/creer\/brouillons\/[a-f0-9-]{36}\/(?:enregistrer|conversation)$/.test(req.path)) {
+          && req.get('sec-fetch-site')==='same-origin' && /^\/creer\/brouillons\/[a-f0-9-]{36}\/(?:enregistrer|conversation|direction-photo)$/.test(req.path)) {
         const referer=req.get('referer');
         if(referer) try { sameSiteStudio=new URL(referer).origin===config.origin; } catch {}
       }

@@ -10,9 +10,11 @@ import { storyMode, storySteps, storyTurnInput, storyTurn } from './story-dialog
 import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, post, submit } from './ui.mjs';
 
 import { templates } from './selfserve-catalogue.mjs';
+import {occasions,renderOccasion} from './occasion-designs.mjs';
+import {occasionTurn,photoDirection,detailSteps,initialQuestion} from './occasion-guide.mjs';
 import {cleanArt, artFields} from './fetes-art.mjs';
 
-const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:2,fields:23,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
+const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:2,fields:32,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
 async function cleanPhoto(file) {
   if(!file) return null;
   let converted;
@@ -37,7 +39,10 @@ export const monthsFor = async (tx) => integer((await one(tx,"select value from 
 const fields = (data, template) => ({
   title:value(data.title,76,true), message:value(data.message,650), signature:value(data.signature,72),
   date:dateValue(data.date), location:value(data.location,110),
-  ...(template==='eternite' ? {
+  photoCaption:value(data.photoCaption,150),venueCaption:value(data.venueCaption,150),
+  photoPlacement:['ouverture','chapitre'].includes(data.photoPlacement)?data.photoPlacement:'',
+  venuePlacement:['ouverture','chapitre'].includes(data.venuePlacement)?data.venuePlacement:'',
+  ...(template!=='joyeuses-fetes' ? {
     story:value(data.story,1600), program:value(data.program,1400), address:value(data.address,220), details:value(data.details,1200)
   } : template==='joyeuses-fetes'?{
     ...cleanArt(data), audience:['mes amis','ma famille'].includes(data.audience)?data.audience:'', familyHeading:value(data.familyHeading,64), familyStory:value(data.familyStory,600), decorHeading:value(data.decorHeading,64), decorStory:value(data.decorStory,550),
@@ -50,10 +55,21 @@ export function pruneSelfserveDrafts(db) {
 }
 
 async function renderDesign(slug, c, classic = false) {
-  const renderer = slug === 'eternite'
+  const captions=new Map([[c.photoUrl,c.photoCaption],[c.venuePhotoUrl,c.venueCaption]].filter(([url,caption])=>url&&caption));
+  if(c.photoPlacement==='chapitre'&&c.venuePlacement!=='chapitre'||c.venuePlacement==='ouverture'&&c.photoPlacement!=='ouverture'){
+    c={...c,photoUrl:c.venuePhotoUrl,venuePhotoUrl:c.photoUrl};
+  }
+  const renderer = Object.hasOwn(occasions,slug)?data=>renderOccasion(slug,data):slug === 'eternite'
     ? (await import('./template-eternite.mjs')).renderEternite
     : (await import(classic ? './template-joyeuses-fetes-classique.mjs' : './template-joyeuses-fetes.mjs')).renderFetes;
-  return renderer(c);
+  const html=renderer(c);
+  const captioned=new Set();
+  return html.replace(/<img\b[^>]*>/gi,tag=>{
+    const url=tag.match(/\bsrc="([^"]+)"/)?.[1];
+    if(!captions.has(url)||captioned.has(url))return tag;
+    captioned.add(url);
+    return tag.replace(/ alt="[^"]*"/,' alt="'+e(captions.get(url))+'"')+'<span class="mys-photo-caption">'+e(captions.get(url))+'</span>';
+  });
 }
 const previewBody = (markup, isPrivate) => isPrivate
   ? `<div class="mys-private-render"><div class="mys-private-render__body">${markup}</div><span class="mys-preview-imprint" aria-hidden="true"></span></div>`
@@ -64,7 +80,7 @@ async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl 
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-direction-noel"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css"><script defer src="/assets/mys-selfserve.js?v=20261204-occasions"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -140,31 +156,36 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     +'<button type="button" class="button button--ghost" data-mys-letter-example="santaNote" hidden>Essayer une lettre du Père Noël</button>'
     +'</details>';
   function guideHtml(path,mode,draft) {
+    const noel=draft.template==='joyeuses-fetes';
+    const steps=noel?storySteps:detailSteps;
+    const opening=noel?storySteps.opening.question:initialQuestion(draft.template);
+    const resumed=Boolean(draft.contents?.message||draft.contents?.story||draft.contents?.familyStory);
     const photoTools=(slot,label,has)=>`<div class="mys-guide-photo-slot">
       <p>${label} <small data-mys-guide-photo-status="${slot}">${has?'Photo ajoutée':''}</small></p>
       <div class="mys-guide-actions">
         <button type="button" class="button button--ghost mys-guide-camera" data-mys-guide-photo="${slot}" data-mys-photo-camera>Prendre une photo</button>
         <button type="button" class="button button--ghost" data-mys-guide-photo="${slot}">Choisir une photo</button>
+        ${mode==='openai'?`<button type="button" class="button button--ghost" data-mys-analyse="${slot}" ${has?'':'hidden'}>Confier cette photo à l’IA</button>`:''}
       </div></div>`;
-    return `<section class="mys-guide" aria-labelledby="mys-guide-title" data-mys-guide data-mode="${e(mode)}" data-turn-endpoint="${path}/conversation">
+    return `<section class="mys-guide" aria-labelledby="mys-guide-title" data-mys-guide data-occasion="${e(draft.template)}" data-resumed="${resumed}" data-mode="${e(mode)}" data-turn-endpoint="${path}/conversation">
       <header class="mys-guide-intro">
-        <p class="mys-guide-kicker">L’ATELIER · JOYEUSES FÊTES</p>
-        <h2 id="mys-guide-title">Votre Noël, dans une enveloppe.</h2>
-        <p>Une photo, un clin d’œil ou ce que vous avez hâte de partager. Le guide en fait une carte à découvrir à la fin.</p>
+        <p class="mys-guide-kicker">L’ATELIER · ${e(productOf(draft.template).name)}</p>
+        <h2 id="mys-guide-title">Votre histoire commence ici.</h2>
+        <p>Racontez avec vos mots. Nous chercherons ensemble les détails et les photos qui comptent.</p>
       </header>
       ${mode==='demo'?'<p class="mys-guide-note">Démonstration avec des réponses simulées, sans appel à l’IA.</p>':''}
       <div class="mys-guide-conversation-heading"><span aria-hidden="true">✦</span> Votre échange avec le guide IA</div>
       <select id="mys-guide-step" data-mys-guide-step hidden aria-label="Étape du dialogue">
-        ${Object.entries(storySteps).map(([k,v])=>`<option value="${k}" data-choices="${e(JSON.stringify(v.choices||[]))}">${e(v.label)}</option>`).join('')}</select>
+        ${Object.entries(steps).map(([k,v])=>`<option value="${k}" data-choices="${e(JSON.stringify(v.choices||[]))}">${e(v.label)}</option>`).join('')}</select>
       <div class="mys-guide-thread" role="log" aria-live="polite" aria-label="Conversation avec le guide">
-        <p data-role="assistant">${e(storySteps.opening.question)}</p></div>
+        <p data-role="assistant">${e(resumed?'Votre création est enregistrée. Que souhaitez-vous retoucher ou ajouter ?':opening)}</p></div>
       <form data-mys-guide-form>
         <div class="mys-guide-choices" data-mys-guide-choices hidden aria-label="Réponses proposées"></div>
         <label for="mys-story-message">Votre réponse</label><textarea id="mys-story-message" name="storyMessage" rows="3" maxlength="2000" required placeholder="Écrivez comme vous parleriez à un proche…"></textarea>
         <div class="mys-guide-actions mys-guide-actions--primary"><button type="submit" class="button button--pink" aria-keyshortcuts="Enter">Envoyer au guide</button><button type="button" class="button button--ghost" data-mys-guide-skip>Passer cette question</button></div>
       </form>
       <details class="mys-guide-extras" data-mys-guide-photo-tools><summary>Ajouter des photos <span>facultatif</span></summary>
-        ${photoTools('photo','Vos proches',draft.has_photo)}
+        ${photoTools('photo','La première photo',draft.has_photo)}
         ${photoTools('venue_photo','Une photo pour le deuxième chapitre',draft.has_venue_photo)}
       </details>
       <button type="button" class="mys-guide-finish" data-mys-guide-finish hidden>Terminer et découvrir ma carte</button>
@@ -173,7 +194,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         <a class="button button--pink" href="${path}/apercu" data-mys-guide-compose>Composer et découvrir ma carte</a>
         <span>Aperçu gratuit, aucun paiement à cette étape.</span>
       </div>
-      ${mode==='openai'?'<p class="mys-guide-note">Guide facultatif. En choisissant « Envoyer au guide », vos textes sont traités par OpenAI pour vous proposer une formulation. Vos photos ne lui sont pas envoyées. <a href="/confidentialite.html#guide-ia">En savoir plus</a>.</p>':''}
+      ${mode==='openai'?'<p class="mys-guide-note">Guide facultatif. En choisissant « Envoyer au guide », vos textes sont traités par OpenAI pour vous proposer une formulation. Chaque photo reste privée. Avec « Confier cette photo à l’IA », une copie réduite est envoyée à OpenAI pour suggérer une légende et un emplacement. <a href="/confidentialite.html#guide-ia">En savoir plus</a>.</p>':''}
       <p class="mys-guide-note" role="status" data-mys-guide-status></p>
       <noscript><p>Le dialogue interactif nécessite JavaScript. Le studio manuel et l’aperçu restent disponibles.</p></noscript>
     </section>`;
@@ -231,12 +252,12 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const mine=await many(db,`select id,template,contents,updated_at from selfserve_drafts
       where owner_id=$1::uuid or (owner_id is null and browser_digest=$2 and updated_at>now()-interval '30 days')
       order by updated_at desc limit 12`,[req.user?.id || null,browserDigest(req)]);
-    const events={mariage:{label:'Mariage',desc:'Une invitation à dérouler. Modèle Éternité.'},voeux:{label:'Joyeuses fêtes',desc:'Une carte de vœux numérique à partager.'}};
+    const events={...Object.fromEntries(Object.values(occasions).map(t=>[t.category,{label:t.label,desc:t.name}])),mariage:{label:'Mariage',desc:'Une invitation à dérouler. Modèle Éternité.'},voeux:{label:'Joyeuses fêtes',desc:'Une carte de vœux numérique à partager.'}};
     const selected=typeof req.query.evenement==='string'&&Object.hasOwn(events,req.query.evenement)?req.query.evenement:null;
-    const cases=Object.entries(events).map(([id,item])=>panel(item.label,`<p>${e(item.desc)}</p>${btn('Choisir '+item.label,id==='voeux'?'/creer/modeles/joyeuses-fetes':`/creer/?evenement=${id}`,true)}`)).join('');
+    const cases=Object.entries(templates).map(([slug,t])=>`<a class="atelier-tile" href="/creer/modeles/${slug}"><img src="${e(t.image||t.sample.photoUrl)}" alt="" loading="lazy"><div><small>${e(events[t.category].label)}</small><strong>${e(t.name)}</strong></div></a>`).join('');
     const browser=selected&&config.selfserveEnabled&&!req.user?anonymousBrowser(req,res):browserDigest(req);
     const open=selected?await recentOpenDrafts(db,req.user?.id||null,browser):[];
-    const cards=Object.entries(templates).filter(([,t])=>t.category===selected).map(([slug,t])=>panel(t.name,`<p>${t.category==='mariage'?'Faire-part de mariage':'Carte de vœux de fin d’année'} · ${e(euro(t.amount))} TTC à la publication.</p>
+    const cards=Object.entries(templates).filter(([,t])=>t.category===selected).map(([slug,t])=>panel(t.name,`<p>${e(events[t.category].label)} · ${e(euro(t.amount))} TTC à la publication.</p>
       <div class="button-row">${btn('Voir la démonstration',`/creer/modeles/${slug}`,true)}${draftActions(slug,open.find(d=>d.template===slug))}</div>`)).join('');
     const catalog=selected?`<p>${btn('Choisir un autre événement','/creer/',true)}</p><h2>${e(events[selected].label)}</h2>${cards}`:cases;
     const drafts=mine.length?`<details class="mys-studio-sections mys-saved-drafts"><summary>Reprendre une création (${mine.length})</summary><ul class="px-list">${mine.map(d=>{
@@ -245,7 +266,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     }).join('')}</ul></details>`:'';
     assert(config.selfserveEnabled||mine.length,404,'Le studio autonome n’est pas encore ouvert.');
     showPrivate(res,config.selfserveEnabled?'Créez gratuitement, publiez quand vous êtes prêt':'Reprenez une création',
-      config.selfserveEnabled?`<div class="px-card-grid">${catalog}</div>${drafts}<p><a href="/creer/reprendre">Reprendre avec mon code personnel</a></p>`:drafts,req.user);
+      config.selfserveEnabled?`<div class="px-card-grid atelier-collection">${catalog}</div>${drafts}<p><a href="/creer/reprendre">Reprendre avec mon code personnel</a></p>`:drafts,req.user);
   });
   router.get('/creer/modeles/:slug',async(req,res)=>{
     assert(config.selfserveEnabled,404,'Le studio autonome n’est pas encore ouvert.');
@@ -281,7 +302,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         assert(false,429,'Ce réseau a atteint sa limite de nouvelles cartes. Vous pouvez reprendre une carte déjà commencée depuis la page du modèle.');
       }
       return one(tx,'insert into selfserve_drafts(owner_id,browser_digest,template,contents) values($1,$2,$3,$4) returning id',
-        [owner,browser,slug,t.category==='mariage'?{}:{title:'Joyeuses fêtes'}]);
+        [owner,browser,slug,{title:t.name}]);
     });
     res.redirect(303,pathTo(d.id));
   });
@@ -319,12 +340,14 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const edit=post(`${path}/enregistrer`,
       hidden('revision',d.revision)+field(t.category==='mariage'?'Vos prénoms':'Titre','title',c.title,'text','required maxlength="76"')
       +area(t.category==='mariage'?'Votre invitation':'Votre message','message',c.message,'maxlength="650" spellcheck="true"')
+      +['photoCaption','venueCaption'].map((key,i)=>field(i?'Légende de la deuxième photo':'Légende de la première photo',key,c[key],'text','maxlength="150"')).join('')
+      +['photoPlacement','venuePlacement'].map(key=>hidden(key,c[key]||'')).join('')
       +field('Signature (facultative)','signature',c.signature,'text','maxlength="72"')
       +field('Date (facultative)','date',c.date,'date')
       +field('Lieu (facultatif)','location',c.location,'text','maxlength="110"')
-      +`<label class="px-field"><span>${t.category==='mariage'?'Vous deux ❤️':'Votre photo de famille ou de vos proches'} (facultative)</span><small>${t.category==='mariage'?'Préférez un portrait de vous deux avec les visages près du centre.': 'Une photo que vous aimez : autour du sapin, à table, ou un souvenir de l’année. Choisissez une image que vous avez le droit de partager.'} 8 Mo maximum.</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>`
+      +`<label class="px-field"><span>${t.category==='mariage'?'Vous deux ❤️':'Votre première photo'} (facultative)</span><small>${t.category==='mariage'?'Préférez un portrait de vous deux avec les visages près du centre.': 'Une personne, un lieu ou un objet qui compte dans votre histoire. Choisissez une image que vous avez le droit de partager.'} 8 Mo maximum.</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>`
       +mediaRemoval('photo','retirer_photo','Retirer la photo actuelle',d.has_photo)
-      +(t.category==='mariage'?'<label class="px-field"><span>Le lieu de la cérémonie (facultatif)</span><small>Église, mairie ou domaine : une photo horizontale avec le lieu bien visible. 8 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>'
+      +(t.category!=='voeux'?'<label class="px-field"><span>Une photo pour le récit (facultative)</span><small>Un lieu, un objet ou un moment que vous voulez partager. 8 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>'
         +mediaRemoval('venue_photo','retirer_venue_photo','Retirer la photo du lieu',d.has_venue_photo):
         hidden('audience',c.audience||'')+artFields.map(key=>hidden(key,c[key]||'')).join('')+'<details class="mys-studio-sections" open><summary>Votre Noël en deux chapitres (facultatif)</summary>'
          +field('Titre du premier chapitre (facultatif)','familyHeading',c.familyHeading,'text','maxlength="64" placeholder="Ceux qui comptent"')
@@ -335,7 +358,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         +area('Un mot pour votre deuxième chapitre','decorStory',c.decorStory,'maxlength="550" spellcheck="true" rows="4" placeholder="La tradition derrière cette photo, si vous le souhaitez… "')
         +field('Dernière phrase (facultative)','ending',c.ending,'text','maxlength="150"')
         +'</details>'+festiveLetters(c))
-      +(t.category==='mariage'?'<details class="mys-studio-sections" open><summary>Chapitres de votre invitation (facultatifs)</summary>'
+      +(t.category!=='voeux'?'<details class="mys-studio-sections" open><summary>Votre récit et ses détails (facultatifs)</summary>'
         +'<p>Ajoutez les chapitres utiles à vos invités. Les rubriques laissées vides n’apparaîtront pas.</p>'
         +area('Notre histoire','story',c.story,'maxlength="1600" spellcheck="true" rows="5"')
         +area('Programme : un moment par ligne','program',c.program,'maxlength="1400" rows="5" placeholder="15 h 30 · Cérémonie — Au jardin"')
@@ -344,7 +367,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         +'</details>':'')
       +'<p class="px-quiet" data-mys-save-status role="status">Le texte, les photos et les chapitres se mettent à jour dans l’aperçu après l’enregistrement.</p>'
       +submit('Enregistrer et voir mon aperçu'),'enctype="multipart/form-data" data-mys-draft-form');
-    const mode=!locked&&t.category==='voeux'?modeFor(req):null;
+    const mode=!locked?modeFor(req):null;
     const guide=mode?guideHtml(path,mode,d):'';
     const editor=mode?`${guide}<details class="mys-manual-edit" data-mys-manual-edit><summary>Modifier directement les textes ou les photos</summary>${edit}</details>`:edit;
     const paymentWaiting=locked && req.query.paiement==='confirmation';
@@ -360,13 +383,27 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   router.post(`${route}/conversation`,async(req,res)=>{
     assert(modeFor(req),404,'Le guide n’est pas disponible.');
     const d=await owned(db,req,req.params.id);
-    assert(d.template==='joyeuses-fetes',404,'Ce guide ne concerne pas ce modèle.');
+    productOf(d.template);
     assert(!d.paid_at&&d.payment_status!=='pending',409,'Le brouillon n’est plus modifiable.');
-    const data=storyTurnInput(req.body,d.contents,{photo:d.has_photo,secondPhoto:d.has_venue_photo});
+    const photos={photo:d.has_photo,secondPhoto:d.has_venue_photo};
     await limited(db,req,config,'story-dialogue-ip',70,3600);
     await limited(db,req,config,'story-dialogue-draft',26,3600,d.id);
     if(config.live)await limited(db,req,config,'story-dialogue-overall',120,86400,'all');
-    res.json(await storyTurn(data));
+    if(d.template==='joyeuses-fetes')return res.json(await storyTurn(storyTurnInput(req.body,d.contents,photos)));
+    res.json(await occasionTurn(d.template,req.body,d.contents,photos));
+  });
+  router.post(`${route}/direction-photo`,async(req,res)=>{
+    assert(modeFor(req)==='openai'&&req.body.consent===true,400,'Confirmez l’analyse de cette photo.');
+    const d=await owned(db,req,req.params.id);
+    assert(!d.paid_at&&d.payment_status!=='pending'&&req.body.revision===d.revision,409,'Le brouillon a changé.');
+    const slot=req.body.slot;
+    assert(['photo','venue_photo'].includes(slot),400,'Photo inconnue.');
+    await limited(db,req,config,'photo-direction',24,3600,d.id);
+    const row=await one(db,`select ${slot} as picture from selfserve_drafts where id=$1 and revision=$2`,[d.id,d.revision]);
+    assert(row?.picture,409,'Cette photo a changé. Réessayez.');
+    const image=await sharp(row.picture).resize(768,768,{fit:'inside',withoutEnlargement:true}).jpeg({quality:78}).toBuffer();
+    const context={occasion:d.template,slot,title:d.contents.title,message:d.contents.message,story:d.contents.story||d.contents.familyStory,detail:d.contents.decorStory,otherCaption:slot==='photo'?d.contents.venueCaption:d.contents.photoCaption};
+    res.json(await photoDirection(image,context));
   });
   router.post(`${route}/enregistrer`,async(req,_res,next)=>{
     await owned(db,req,req.params.id);
@@ -381,6 +418,8 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       assert(d.revision===revision,409,'Ce brouillon a changé. Rechargez la page pour continuer.');
       const contents=fields(req.body,d.template);
       const removePhoto=checked(req.body.retirer_photo), removeVenue=checked(req.body.retirer_venue_photo);
+      if(photo||removePhoto){contents.photoCaption='';contents.photoPlacement='';}
+      if(venuePhoto||removeVenue){contents.venueCaption='';contents.venuePlacement='';}
       await tx.query(`update selfserve_drafts set contents=$2,revision=revision+1,updated_at=now(),
         photo=case when $3::bytea is not null then $3::bytea when $4 then null else photo end,
         venue_photo=case when $5::bytea is not null then $5::bytea when $6 then null else venue_photo end where id=$1`,

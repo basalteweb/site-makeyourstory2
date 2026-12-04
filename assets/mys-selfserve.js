@@ -136,6 +136,15 @@ if(form){
     }else if(remove?.checked&&slot.file){
       slot.file.value='';
     }
+    if(slot.file?.files?.length||remove?.checked){
+      const prefix=slot.name==='photo'?'photo':'venue';
+      for(const suffix of ['Caption','Placement']){
+        const field=form.elements.namedItem(prefix+suffix);
+        if(field)field.value='';
+      }
+      const analyse=document.querySelector(`[data-mys-analyse="${slot.name}"]`);
+      if(analyse)analyse.hidden=true;
+    }
     slot.epoch++;
     change++;
     queue(180);
@@ -302,7 +311,7 @@ if(storyGuide&&form){
   const history=[];
   const guidedWrites=new Map();
   let busy=false,closed=false;
-  if(['familyStory','decorStory'].some(name=>form.elements.namedItem(name)?.value.trim()))finish.hidden=false;
+  if(storyGuide.dataset.resumed==='true'||['familyStory','decorStory'].some(name=>form.elements.namedItem(name)?.value.trim()))finish.hidden=false;
   const message=(role,text)=>{
     const line=document.createElement('p');
     line.dataset.role=role;line.textContent=text;
@@ -323,7 +332,7 @@ if(storyGuide&&form){
     if(!closed){
       storyForm.hidden=false;
       if(reply)message('assistant',reply);
-      showChoices();
+      if(step.value==='review')complete();else showChoices();
     }
   }
   function offerPhoto(offer,reply){
@@ -363,8 +372,44 @@ if(storyGuide&&form){
   form.addEventListener('mys-photo-saved',event=>{
     const second=event.detail==='venue_photo';
     message('assistant',second?'J’ai bien reçu la photo du deuxième chapitre. Elle est enregistrée dans votre carte.':'J’ai bien reçu votre photo. Elle est enregistrée dans votre carte.');
-    if(pendingPhoto?.slot===event.detail)resumeDialogue();
+    const analysis=storyGuide.querySelector(`[data-mys-analyse="${event.detail}"]`);
+    if(analysis)analysis.hidden=false;
+    if(pendingPhoto?.slot!==event.detail)return;
+    if(!analysis){resumeDialogue();return;}
+    photoActions.replaceChildren();
+    photoActions.append(document.createTextNode('Envoyer une copie réduite à OpenAI pour choisir sa place et écrire sa légende ? '));
+    for(const [label,action] of [['Confier la photo à l’IA',()=>analysis.click()],['Garder ma photo telle quelle',resumeDialogue]]){
+      const button=document.createElement('button');button.type='button';button.className='button button--ghost';button.textContent=label;
+      button.addEventListener('click',action);photoActions.append(button);
+    }
   });
+  for(const button of storyGuide.querySelectorAll('[data-mys-analyse]')){
+    button.addEventListener('click',async()=>{
+      if(busy)return;
+      busy=true;button.disabled=true;
+      const slot=button.dataset.mysAnalyse;
+      const prefix=slot==='photo'?'photo':'venue';
+      const caption=form.elements.namedItem(prefix+'Caption');
+      const placement=form.elements.namedItem(prefix+'Placement');
+      try{
+        if(!(await flushDraftChanges()))throw new Error();
+        const revision=form.elements.revision.value;
+        const previous=caption.value;
+        guideStatus.textContent='Je cherche le détail de la photo qui accompagne votre histoire…';
+        const response=await fetch(storyGuide.dataset.turnEndpoint.replace(/conversation$/,'direction-photo'),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},
+          body:JSON.stringify({slot,revision:Number(revision),consent:true})});
+        if(!response.ok)throw new Error();
+        const art=await response.json();
+        if(form.elements.revision.value!==revision||caption.value!==previous||form.elements.namedItem(slot).files.length||form.elements.namedItem(slot==='photo'?'retirer_photo':'retirer_venue_photo')?.checked)throw new Error();
+        caption.value=art.caption;placement.value=art.placement;caption.dispatchEvent(new Event('input',{bubbles:true}));
+        if(!(await flushDraftChanges()))throw new Error();
+        message('assistant','Pour cette photo, j’ai écrit « '+art.caption+' ». Vous pourrez retoucher la légende.');
+        guideStatus.textContent='';
+        if(pendingPhoto?.slot===slot)resumeDialogue();
+      }catch{guideStatus.textContent='La direction artistique de cette photo n’a pas pu être confirmée. Vous pouvez réessayer ou conserver la photo telle quelle.';}
+      finally{busy=false;button.disabled=false;}
+    });
+  }
   form.addEventListener('mys-photo-failed',event=>{
     if(pendingPhoto?.slot!==event.detail)return;
     pendingPhoto.failed=true;
@@ -401,7 +446,7 @@ if(storyGuide&&form){
     try{
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
       const eligible=[...guidedWrites.entries()].filter(([key,value])=>form.elements.namedItem(key)?.value===value)
-        .map(([key])=>key).filter(key=>['title','message','familyHeading','familyStory','decorHeading','decorStory'].includes(key));
+        .map(([key])=>key).filter(key=>['title','message','story','familyHeading','familyStory','decorHeading','decorStory'].includes(key));
       const title=form.elements.namedItem('title');
       if(title?.value==='Joyeuses fêtes'&&eligible.some(k=>k==='familyStory'||k==='decorStory')&&!eligible.includes('title'))eligible.push('title');
       const ending=form.elements.namedItem('ending');
@@ -484,7 +529,7 @@ if(storyGuide&&form){
       let changed=0, protectedEdits=0;
       for(const [key,value] of Object.entries(data.patch||{})){
         const control=form.elements.namedItem(key);
-        if(!control||(!['text','textarea'].includes(control.type)&&!(key==='audience'&&control.type==='hidden'))||typeof value!=='string')continue;
+        if(!control||(!['text','textarea','date'].includes(control.type)&&!(key==='audience'&&control.type==='hidden'))||typeof value!=='string')continue;
         if(control.value!==before.get(key)){protectedEdits++;continue;}
         if(control.value!==value){
           control.value=value;
@@ -497,8 +542,8 @@ if(storyGuide&&form){
       history.push({role:'user',text,step:selected},{role:'assistant',text:data.reply});
       if(Array.from(step.options).some(o=>o.value===data.next))step.value=data.next;
       if(!skip&&promptBox.value.trim()===text.trim())promptBox.value='';
-      if(data.next==='review'){message('assistant',data.reply);complete();}
-      else if(!offerPhoto(data.photoOffer,data.reply)){
+      if(!offerPhoto(data.photoOffer,data.reply)){
+        if(data.next==='review'){message('assistant',data.reply);complete();return;}
         message('assistant',data.reply);
         showChoices(data.needsDetail===true);
       }

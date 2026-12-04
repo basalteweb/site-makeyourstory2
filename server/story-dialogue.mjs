@@ -68,7 +68,7 @@ export function storyTurnInput(raw,state,media={}){
   }):[];
   const current=Object.fromEntries(Object.keys(caps).filter(key=>typeof state?.[key]==='string').map(key=>[key,clean(state[key],caps[key])]));
   const eligible=step==='finale'&&Array.isArray(raw.eligible)?finaleFields.filter(key=>raw.eligible.includes(key)):[];
-  const visuals={secondPhoto:Boolean(media.secondPhoto),photo:Boolean(media.photo),secondChapter:Boolean(media.secondPhoto||current.decorStory),letter:Boolean(current.elvesNote||current.santaNote)};
+  const visuals={captions:[state?.photoCaption,state?.venueCaption].filter(Boolean).map(s=>clean(s,150)),secondPhoto:Boolean(media.secondPhoto),photo:Boolean(media.photo),secondChapter:Boolean(media.secondPhoto||current.decorStory),letter:Boolean(current.elvesNote||current.santaNote)};
   return {step,message,history,current,eligible,visuals};
 }
 
