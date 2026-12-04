@@ -312,6 +312,7 @@ if(storyGuide&&form){
   const history=[];
   const guidedWrites=new Map();
   const offeredPhotos=new Set();
+  const manualEdits=new Set();
   const savedLines=[];
   const storageKey='mys:guide:v2:'+storyGuide.dataset.turnEndpoint;
   const noel=storyGuide.dataset.occasion==='joyeuses-fetes';
@@ -324,7 +325,7 @@ if(storyGuide&&form){
     // Only this browser tab can resume its private dialogue. The card itself is saved on the server.
     try{sessionStorage.setItem(storageKey,JSON.stringify({
       revision:form.elements.revision.value, step:step.value, needsDetail,
-      lines:savedLines.slice(-36),history:history.slice(-6),writes:[...guidedWrites],offers:[...offeredPhotos]
+      lines:savedLines.slice(-36),history:history.slice(-6),writes:[...guidedWrites],offers:[...offeredPhotos],manual:[...manualEdits]
     }));}catch{/* The card remains usable with browser storage disabled. */}
   }
   function message(role,text){
@@ -337,7 +338,7 @@ if(storyGuide&&form){
   function restore(){
     let stored;
     try{stored=JSON.parse(sessionStorage.getItem(storageKey));}catch{}
-    if(!storyGuide.dataset.resumed||storyGuide.dataset.resumed!=='true')return;
+    if(stored?.manual)for(const key of stored.manual)manualEdits.add(key);
     if(stored&&Array.isArray(stored.writes)){
       for(const [key,value] of stored.writes)if(fieldValue(key)===value)guidedWrites.set(key,value);
     }
@@ -348,11 +349,11 @@ if(storyGuide&&form){
       selectStep(stored.step);
       needsDetail=stored.needsDetail===true;
       for(const slot of stored.offers)offeredPhotos.add(slot);
-    }else{
+    }else if(hasText()){
       // A reopened link, another tab, or a more recent manual edit uses the actual saved copy.
       const line=thread.querySelector('[data-role=assistant]')?.textContent;
       thread.replaceChildren();
-      const saved=narrativeKeys.filter(key=>key!=='title').map(fieldValue).filter(Boolean);
+      const saved=narrativeKeys.map(fieldValue).filter(Boolean);
       message('composition',[...new Set(saved)].join('\n\n'));
       message('assistant',line||'Que souhaitez-vous ajouter à votre carte ?');
       selectStep(noel?'review':'detail');
@@ -360,6 +361,12 @@ if(storyGuide&&form){
     finish.hidden=!hasText();
   }
   restore();
+  form.addEventListener('input',event=>{
+    if(event.isTrusted&&narrativeKeys.includes(event.target.name)){
+      manualEdits.add(event.target.name);guidedWrites.delete(event.target.name);
+      remember();
+    }
+  });
   if(!savedLines.length){
     const opening=thread.querySelector('[data-role=assistant]')?.textContent;
     if(opening)savedLines.push(['assistant',opening]);
@@ -375,10 +382,12 @@ if(storyGuide&&form){
     photoActions.hidden=true;
   }
   function offerPhoto(offer){
-    if(!offer||pendingPhoto||!['photo','venue_photo'].includes(offer.slot)||offeredPhotos.has(offer.slot))return;
+    if(!offer||!['photo','venue_photo'].includes(offer.slot)||offeredPhotos.has(offer.slot))return;
+    if(pendingPhoto&&(pendingPhoto.failed||form.elements.namedItem(pendingPhoto.slot)?.files.length))return;
     const input=form.elements.namedItem(offer.slot);
     if(!input||input.files.length||storyGuide.querySelector(`[data-mys-guide-photo-status="${offer.slot}"]`)?.textContent.trim())return;
     if(!offer.question?.trim())return;
+    dismissPhoto();
     offeredPhotos.add(offer.slot);
     pendingPhoto={slot:offer.slot,failed:false};
     photoActions.hidden=false;
@@ -427,8 +436,8 @@ if(storyGuide&&form){
   });
   for(const button of storyGuide.querySelectorAll('[data-mys-analyse]')){
     button.addEventListener('click',async()=>{
-      if(busy)return;
-      busy=true;button.disabled=true;
+      if(button.disabled||closed)return;
+      button.disabled=true;
       const slot=button.dataset.mysAnalyse;
       const prefix=slot==='photo'?'photo':'venue';
       const caption=form.elements.namedItem(prefix+'Caption');
@@ -450,7 +459,7 @@ if(storyGuide&&form){
         remember();
         if(pendingPhoto?.slot===slot)dismissPhoto();
       }catch{guideStatus.textContent='La direction artistique de cette photo n’a pas pu être confirmée. Vous pouvez réessayer ou conserver la photo telle quelle.';}
-      finally{busy=false;button.disabled=false;}
+      finally{button.disabled=false;}
     });
   }
   form.addEventListener('mys-photo-failed',event=>{
@@ -491,15 +500,16 @@ if(storyGuide&&form){
       const eligible=[...guidedWrites.entries()].filter(([key,value])=>fieldValue(key)===value)
         .map(([key])=>key).filter(key=>narrativeKeys.includes(key));
       const allowEmpty=key=>{
-        if(form.elements.namedItem(key)&&!fieldValue(key)&&!eligible.includes(key))eligible.push(key);
+        if(form.elements.namedItem(key)&&!fieldValue(key)&&!manualEdits.has(key)&&!eligible.includes(key))eligible.push(key);
       };
       if(noel&&(fieldValue('familyStory')||fieldValue('decorStory'))){
-        if(fieldValue('title')==='Joyeuses fêtes'&&!eligible.includes('title'))eligible.push('title');
+        if(fieldValue('title')==='Joyeuses fêtes'&&!manualEdits.has('title')&&!eligible.includes('title'))eligible.push('title');
         for(const key of ['message','ending'])allowEmpty(key);
         if(fieldValue('familyStory'))allowEmpty('familyHeading');
         if(fieldValue('decorStory'))allowEmpty('decorHeading');
       }else if(!noel&&hasText()){
-        allowEmpty('message');allowEmpty('story');
+        allowEmpty('message');
+        if(history.some(item=>item.role==='user'&&item.step!=='opening'))allowEmpty('story');
       }
       if(hasText()){
         const artFields=['artWorld','artLayout','artPace','artOrder','artScene','artLight'];
@@ -508,12 +518,16 @@ if(storyGuide&&form){
           const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},
             body:JSON.stringify({step:'finale',message:'Composer la carte',eligible,history:history.filter(item=>item.role==='user'&&item.step!=='letters').slice(-6)})});
           const result=answer.ok?await answer.json():null;
+          const polished=[];
           for(const [key,value] of Object.entries(result?.patch||{})){
             const field=form.elements.namedItem(key);
             if(!before.has(key)||!field||field.value!==before.get(key)||typeof value!=='string')continue;
+            if(field.value===value)continue;
             field.value=value;
             field.dispatchEvent(new Event('input',{bubbles:true}));
+            if(eligible.includes(key)){guidedWrites.set(key,value);if(value)polished.push(value);}
           }
+          if(polished.length)message('composition',[...new Set(polished)].join('\n\n'));
         }catch{/* Still present the saved card if the writing pass is unavailable. */}
       }
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
@@ -583,12 +597,12 @@ if(storyGuide&&form){
         const written=[];
         for(const [key,value] of Object.entries(data.patch||{})){
           const control=form.elements.namedItem(key);
-          if(!control||(!['text','textarea','date'].includes(control.type)&&!(key==='audience'&&control.type==='hidden'))||typeof value!=='string')continue;
+          if(!control||(!['text','textarea','date'].includes(control.type)&&!(['audience','artScene','artLight'].includes(key)&&control.type==='hidden'))||typeof value!=='string')continue;
           if(control.value!==before.get(key)){protectedEdits++;continue;}
           if(control.value===value)continue;
           control.value=value;
           control.dispatchEvent(new Event('input',{bubbles:true}));
-          if(key!=='audience'){guidedWrites.set(key,value);written.push(key);}
+          if(narrativeKeys.includes(key)){manualEdits.delete(key);guidedWrites.set(key,value);written.push(key);}
         }
         pendingTurn={text,selected,data,written,protectedEdits};
       }
