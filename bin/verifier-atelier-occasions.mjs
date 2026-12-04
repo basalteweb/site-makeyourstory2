@@ -55,7 +55,13 @@ for(const slug of ['eternite','joyeuses-fetes','premiers-jours','confettis','bil
   }
   if(slug!=='billet-doux')continue;
   const post=async(path,body)=>(await request(draft+path,JSON.stringify(body),true)).json();
-  const turn=await post('/conversation',{step:'opening',message:'Pour mon amour, notre banc bleu près du lac. Je veux lui dire que je choisirais encore de m’asseoir à côté de lui.',history:[]});
+  const opening='Pour mon amour, notre banc bleu près du lac. Je veux lui dire que je choisirais encore de m’asseoir à côté de lui.';
+  let turn=await post('/conversation',{step:'opening',message:opening,history:[]});
+  if(!turn.patch.message&&!turn.patch.story){
+    assert.equal(turn.next,'detail');
+    assert.ok(turn.reply);
+    turn=await post('/conversation',{step:turn.next,message:'Je veux que tu écrives maintenant ma déclaration à partir de ce banc bleu au bord du lac.',history:[{role:'user',text:opening},{role:'assistant',text:turn.reply}]});
+  }
   assert.ok(turn.patch.message||turn.patch.story);
   const save=new FormData();
   save.set('revision',editor.match(/name="revision" value="(\d+)"/)[1]);
