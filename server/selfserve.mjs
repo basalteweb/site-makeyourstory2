@@ -62,7 +62,7 @@ async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl 
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-revelation">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-revelation"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-dialogue-direct">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-dialogue-direct"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -153,10 +153,11 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       ${mode==='demo'?'<p class="mys-guide-note">Démonstration avec des réponses simulées, sans appel à l’IA.</p>':''}
       <div class="mys-guide-conversation-heading"><span aria-hidden="true">✦</span> Votre échange avec le guide IA</div>
       <select id="mys-guide-step" data-mys-guide-step hidden aria-label="Étape du dialogue">
-        ${Object.entries(storySteps).map(([k,v])=>`<option value="${k}">${e(v.label)}</option>`).join('')}</select>
+        ${Object.entries(storySteps).map(([k,v])=>`<option value="${k}" data-choices="${e(JSON.stringify(v.choices||[]))}">${e(v.label)}</option>`).join('')}</select>
       <div class="mys-guide-thread" role="log" aria-live="polite" aria-label="Conversation avec le guide">
         <p data-role="assistant">${e(storySteps.opening.question)}</p></div>
       <form data-mys-guide-form>
+        <div class="mys-guide-choices" data-mys-guide-choices hidden aria-label="Réponses proposées"></div>
         <label for="mys-story-message">Votre réponse</label><textarea id="mys-story-message" name="storyMessage" rows="3" maxlength="2000" required placeholder="Écrivez comme vous parleriez à un proche…"></textarea>
         <div class="mys-guide-actions mys-guide-actions--primary"><button type="submit" class="button button--pink" aria-keyshortcuts="Enter">Envoyer au guide</button><button type="button" class="button button--ghost" data-mys-guide-skip>Passer cette question</button></div>
       </form>
@@ -164,7 +165,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         ${photoTools('photo','Vos proches',draft.has_photo)}
         ${photoTools('venue_photo','Votre décor de Noël',draft.has_venue_photo)}
       </details>
-      <button type="button" class="mys-guide-finish" data-mys-guide-finish hidden>J’ai fini de raconter</button>
+      <button type="button" class="mys-guide-finish" data-mys-guide-finish hidden>Terminer et découvrir ma carte</button>
       <div class="mys-guide-reveal" data-mys-guide-reveal hidden>
         <p class="mys-guide-kicker">UNE ENVELOPPE POUR VOUS</p><p>Votre carte est prête à être découverte.</p>
         <a class="button button--pink" href="${path}/apercu" data-mys-open-full>Découvrir ma carte</a>

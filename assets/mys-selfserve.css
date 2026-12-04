@@ -69,6 +69,9 @@
 .mys-guide [hidden]{display:none!important}
 .mys-guide-conversation-heading{display:flex;align-items:center;gap:.55rem;color:#f1d399;font:650 .83rem/1.35 system-ui}
 .mys-guide-conversation-heading span{width:26px;height:26px;display:grid;place-items:center;border:1px solid #e6bf8770;border-radius:50%}
+.mys-guide-choices{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 .75rem}
+.mys-guide-choice{min-height:44px;border:1px solid #f1ce9570;border-radius:999px;background:#1f382c;color:#fff4d8;padding:.5rem .75rem;font:600 .85rem/1.2 system-ui;cursor:pointer}
+.mys-guide-choice:hover,.mys-guide-choice:focus-visible{background:#37523c;outline-offset:3px}
 .mys-guide-thread{max-height:min(45vh,25rem);overscroll-behavior:contain}
 .mys-guide-thread p[data-role=assistant]{border-radius:.15rem .95rem .95rem .95rem}
 .mys-guide-thread p[data-role=user]{border-radius:.95rem .15rem .95rem .95rem}

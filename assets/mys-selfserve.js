@@ -293,6 +293,7 @@ if(storyGuide&&form){
   const finish=storyGuide.querySelector('[data-mys-guide-finish]');
   const reveal=storyGuide.querySelector('[data-mys-guide-reveal]');
   const photoTools=storyGuide.querySelector('[data-mys-guide-photo-tools]');
+  const choices=storyGuide.querySelector('[data-mys-guide-choices]');
   const history=[];
   let busy=false,closed=false;
   if(['familyStory','decorStory'].some(name=>form.elements.namedItem(name)?.value.trim()))finish.hidden=false;
@@ -314,8 +315,24 @@ if(storyGuide&&form){
     if(busy)return;
     if(promptBox.value.trim()){guideStatus.textContent='Envoyez votre dernier message, ou effacez-le, avant de terminer.';promptBox.focus();return;}
     complete();
+    reveal.querySelector('a').click();
   });
-  async function sendTurn(text,{skip=false}={}){
+  function showChoices(){
+    const list=JSON.parse(step.selectedOptions[0]?.dataset.choices||'[]');
+    choices.replaceChildren();
+    choices.hidden=!list.length;
+    for(const [label,value] of list){
+      const option=document.createElement('button');
+      option.type='button';option.className='mys-guide-choice';option.textContent=label;
+      option.addEventListener('click',()=>{
+        if(promptBox.value.trim()){guideStatus.textContent='Envoyez ou effacez votre réponse avant de choisir une proposition.';promptBox.focus();return;}
+        void sendTurn(value,{skip:/^(?:Passer|Pas de courrier)$/.test(value),label});
+      });
+      choices.append(option);
+    }
+  }
+  showChoices();
+  async function sendTurn(text,{skip=false,label=''}={}){
     if(busy||closed||!text.trim())return;
     if(skip&&promptBox.value.trim()){guideStatus.textContent='Vos mots sont encore dans le champ. Envoyez-les ou effacez-les avant de passer.';promptBox.focus();return;}
     if(!skip&&!finish.hidden&&/^(?:c[’']est tout|c[’']est bon|j[’']ai fini|termin[ée]|voir ma carte)[.!\s]*$/i.test(text.trim())){
@@ -338,7 +355,7 @@ if(storyGuide&&form){
       const data=await answer.json();
       if(!data||typeof data.reply!=='string')throw new Error('Réponse invalide');
       loading.remove();
-      message('user',skip?'Je passe cette étape.':text);
+      message('user',label||(skip?'Je passe cette étape.':text));
       let changed=0, protectedEdits=0;
       for(const [key,value] of Object.entries(data.patch||{})){
         const control=form.elements.namedItem(key);
@@ -358,7 +375,8 @@ if(storyGuide&&form){
       if(data.next==='review')complete();
       else {
         message('assistant',data.reply);
-        if(/\bphotos?\b/i.test(data.reply))photoTools.open=true;
+        if(data.patch?.familyStory||data.patch?.decorStory||/\bphotos?\b/i.test(data.reply))photoTools.open=true;
+        showChoices();
       }
     }catch{
       loading.remove();

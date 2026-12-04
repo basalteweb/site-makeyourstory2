@@ -25,3 +25,14 @@ test('service IA : correctif de chapitre limité, sans média, sans stockage, cl
  assert.deepEqual(result.patch,{decorStory:'Notre étoile blanche'});
  assert.equal(result.mode,'openai');
 });
+test('plutôt festif et je ne sais pas donnent un message sans autre question de ton',async()=>{
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'synthetic-unit-fixture',MYS_DIALOGUE_MODEL:'test-model'};
+ const fetchImpl=async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({reply:'Quel mot ou quelle ambiance festive voudriez-vous ?',patch:{message:null},next:'opening'})}]}]})});
+ for(const message of ['plutôt festif','je ne sais pas','Pour ma famille.','Proposez-moi un message festif.']){
+  const result=await storyTurn(storyTurnInput({step:'opening',message},{}),{env,fetchImpl});
+  assert.ok(result.patch.message);
+  assert.equal(result.next,'family');
+  assert.match(result.reply,/Votre message est prêt/);
+  assert.doesNotMatch(result.reply,/quel mot|quelle ambiance/i);
+ }
+});
