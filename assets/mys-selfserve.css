@@ -86,4 +86,13 @@
 .mys-guide-photo-slot+.mys-guide-photo-slot{border-top:1px solid #e6c58539}
 @media(min-width:800px) and (pointer:fine){.mys-guide .mys-guide-camera{display:none}}
 .mys-manual-edit summary{cursor:pointer;min-height:44px;padding:.65rem 0}
-@media(min-width:880px){.mys-creation-stage:has(.mys-guide){grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}}
+/* Only the unguided studio has a second column for its live preview. */
+@media(min-width:880px){
+  .mys-creation-stage.mys-creation-stage--conversation,
+  .px-wide:has(> .mys-creation-stage--conversation) > .px-intro{max-width:920px;margin-inline:auto}
+  .px-wide:has(> .mys-creation-stage--conversation) > .px-intro h1{font-size:clamp(38px,4vw,55px)}
+  .mys-creation-stage--conversation .mys-guide-intro{padding:1.55rem 2rem}
+  .mys-creation-stage--conversation .mys-guide-intro h2{max-width:26ch}
+  .mys-creation-stage--conversation .mys-guide-intro p{max-width:54ch}
+  .mys-creation-stage--conversation .mys-guide-thread p{max-width:min(86%,64ch)}
+}
