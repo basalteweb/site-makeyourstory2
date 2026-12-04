@@ -528,3 +528,53 @@ test('un âge manquant au deuxième souvenir ne déclenche pas la réécriture d
   assert.deepEqual(requests,[[field]]);assert.equal(result.patch.familyStory,otherScene);
   assert.equal(result.patch.decorStory,revision.patch.decorStory);
 });
+test('le guide garde un long nom d’objet dans une phrase nouvelle et retravaille une proposition source copiée',async()=>{
+  for(const name of ['le vieux moule à biscuits en forme de lune de notre grand-mère','la petite boîte à musique en bois de notre grand-mère']){
+    const source='À Noël mon frère et moi avons ressorti '+name+'.';
+    const story='Cette année, '+name+' est de retour. Mon frère et moi l’avons sorti ensemble. J’aimerais pouvoir vous le glisser dans cette enveloppe.';
+    for(const step of ['family','finale']){
+      const current={familyStory:story,message:'Nous vous souhaitons de belles fêtes.'};
+      const raw=step==='family'?{step,message:source}:{step,message:'Composer la carte',eligible:['familyStory'],history:[{role:'user',text:source}]};
+      const model=christmasModel([{patch:{familyStory:story}}]);
+      const result=await storyTurn(storyTurnInput(raw,current),model);
+      assert.equal(model.calls,1);assert.equal(result.patch.familyStory,story);assert.equal(result.compositionPending,undefined);
+    }
+    const copied='Un mot pour vous. '+source+' Et voilà notre Noël.';
+    const model=christmasModel([{patch:{familyStory:copied}},{patch:{familyStory:story}}]);
+    const repaired=await storyTurn(storyTurnInput({step:'family',message:source},{}),model);
+    assert.equal(model.calls,2);assert.equal(repaired.patch.familyStory,story);
+    const exact=await storyTurn(storyTurnInput({step:'family',message:'Gardez ces mots tels quels : '+source},{}),christmasModel([{patch:{familyStory:source}}]));
+    assert.equal(exact.patch.familyStory,source);
+  }
+});
+test('la relecture conserve une phrase déjà composée quand il ne reste aucun brief original',async()=>{
+  const existing='Notre grand-mère reconnaît le carillon dès la première note. Ce Noël, j’aimerais vous l’envoyer dans une enveloppe.';
+  const improved='Notre grand-mère reconnaît le carillon dès la première note. Pour Noël, j’aimerais que vous puissiez l’entendre avec nous.';
+  for(const message of ['Composer la carte','Proposez une nouvelle rédaction complète']){
+    const current={familyStory:existing,message:'Les amis, je vous embrasse.'};
+    const options=christmasModel([{patch:{familyStory:improved}}]);
+    const result=await storyTurn(storyTurnInput({step:'finale',message,eligible:['familyStory']},current),options);
+    assert.equal(options.calls,1);assert.equal(result.patch.familyStory,improved);
+    assert.equal(result.compositionPending,undefined);
+  }
+});
+test('le récit écarte un geste inventé exprimé au pluriel et le commentaire abstrait de la recette',async()=>{
+  const invented='À deux hauteurs, leurs gestes n’attrapent pas le même morceau de branches, mais ils occupent le même arbre.';
+  const abstract='C’est ce contraste-là qui nous a touchés. En les regardant, j’ai eu l’impression de voir la fête tenir dans cette différence même.';
+  const opening='À vous, les amis, nous envoyons nos vœux et toute notre affection.';
+  const good='Cette année, six ans pour notre grand et un an pour notre petit. J’aimerais pouvoir accrocher ce Noël à une branche et le ressortir l’an prochain. Parce que l’an prochain, ils auront tous les deux grandi.';
+  for(const [flaw,reason] of [[invented,/geste à un enfant/],[abstract,/explique ce que symbolise/]]){
+    const diagnostics=[];
+    const options=christmasModel([{patch:{message:opening,familyStory:'Nos deux enfants ont six ans et un an. '+flaw}},{patch:{familyStory:good}}],(input,attempt)=>{
+      if(attempt)diagnostics.push(...input.pointsAReprendre);
+    });
+    const output=await storyTurn(storyTurnInput({step:'family',message:treeNote},{audience:'mes amis'}),options);
+    assert.equal(options.calls,2);assert.match(diagnostics.join(' '),reason);
+    assert.equal(output.patch.familyStory,good);assert.equal(output.patch.message,opening);
+  }
+  const supplied='Mes enfants ont attrapé les rubans en décorant le sapin.';
+  const observed='Les rubans ? Ils les ont attrapés pendant que nous décorions le sapin. Je voudrais vous en nouer un autour de ces quelques mots.';
+  const model=christmasModel([{patch:{familyStory:observed}}]);
+  const result=await storyTurn(storyTurnInput({step:'family',message:supplied},{}),model);
+  assert.equal(model.calls,1);assert.equal(result.patch.familyStory,observed);
+});
