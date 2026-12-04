@@ -274,3 +274,86 @@ if(recoveryCopy){
     }
   });
 }
+
+const storyGuide=document.querySelector('[data-mys-guide]');
+if(storyGuide&&form){
+  const storyForm=storyGuide.querySelector('[data-mys-guide-form]');
+  const thread=storyGuide.querySelector('[role=log]');
+  const step=storyGuide.querySelector('[data-mys-guide-step]');
+  const progress=storyGuide.querySelector('[data-mys-guide-progress]');
+  const promptBox=storyForm.elements.storyMessage;
+  const manual=document.querySelector('[data-mys-manual-edit]');
+  const history=[];
+  const questions={
+    opening:'Qu’aimerais-tu que tes proches ressentent en ouvrant ta carte ?',
+    family:'Quel petit moment avec tes proches aimerais-tu garder de ce Noël ?',
+    decor:'Qu’est-ce qui a mis de la magie dans la maison cette année ?',
+    letters:'Un mot des lutins, une lettre du Père Noël ou une carte sans courrier ?',
+    review:'Y a-t-il un mot à changer dans l’ouverture de ta carte ?'
+  };
+  let busy=false;
+  const message=(role,text)=>{
+    const line=document.createElement('p');
+    line.dataset.role=role;line.textContent=text;
+    thread.append(line);thread.scrollTop=thread.scrollHeight;
+  };
+  const showStep=()=>{progress.textContent=`Étape ${step.selectedIndex+1} sur ${step.options.length}`;};
+  step.addEventListener('change',()=>{showStep();message('assistant',questions[step.value]);promptBox.focus();});
+  async function sendTurn(text,{skip=false}={}){
+    if(busy||!text.trim())return;
+    busy=true;
+    const before = new Map(Array.from(form.elements).filter(x=>x.name).map(x=>[x.name,x.value]));
+    const selected=step.value;
+    const controls=[...storyForm.querySelectorAll('button'),step];
+    controls.forEach(x=>x.disabled=true);
+    const loading=document.createElement('p');
+    loading.dataset.role='assistant';
+    loading.textContent='Je prépare une proposition…';
+    thread.append(loading);thread.scrollTop=thread.scrollHeight;
+    try{
+      const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify({step:selected,message:text,history:history.slice(-6)})});
+      if(!answer.ok)throw new Error('Guide indisponible');
+      const data=await answer.json();
+      if(!data||typeof data.reply!=='string')throw new Error('Réponse invalide');
+      loading.remove();
+      message('user',skip?'Je passe cette étape.':text);
+      let changed=0, protectedEdits=0;
+      for(const [key,value] of Object.entries(data.patch||{})){
+        const control=form.elements.namedItem(key);
+        if(!control||(!['text','textarea'].includes(control.type))||typeof value!=='string')continue;
+        if(control.value!==before.get(key)){protectedEdits++;continue;}
+        if(control.value!==value){
+          control.value=value;
+          control.dispatchEvent(new Event('input',{bubbles:true}));
+          changed++;
+        }
+      }
+      message('assistant',data.reply);
+      if(changed)message('assistant','Tes modifications apparaissent dans l’aperçu. Tu peux toujours les corriger.');
+      if(protectedEdits)message('assistant','J’ai gardé les textes que tu as modifiés pendant ma réponse.');
+      history.push({role:'user',text},{role:'assistant',text:data.reply});
+      if(Array.from(step.options).some(o=>o.value===data.next))step.value=data.next;
+      showStep();
+      if(!skip&&promptBox.value.trim()===text.trim())promptBox.value='';
+    }catch{
+      loading.remove();
+      message('assistant','Je n’ai pas pu préparer cette réponse. Tes mots sont toujours dans le champ ; réessaie ou modifie la carte directement.');
+    }finally{
+      controls.forEach(x=>x.disabled=false);busy=false;
+    }
+  }
+  storyForm.addEventListener('submit',event=>{event.preventDefault();void sendTurn(promptBox.value.trim());});
+  storyGuide.querySelector('[data-mys-guide-skip]').addEventListener('click',()=>void sendTurn('Passer',{skip:true}));
+  for(const button of storyGuide.querySelectorAll('[data-mys-guide-photo]'))button.addEventListener('click',()=>{
+    if(manual)manual.open=true;
+    form.elements.namedItem(button.dataset.mysGuidePhoto)?.click();
+  });
+}
+if(form)for(const link of document.querySelectorAll('[data-mys-full-preview] a,[data-mys-open-full]')){
+  link.addEventListener('click',event=>{
+    if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0)return;
+    event.preventDefault();
+    const details=form.closest('details');if(details)details.open=true;
+    form.requestSubmit();
+  });
+}

@@ -6,23 +6,24 @@ import { addHistory, customerByEmail, many, one } from './db.mjs';
 import { assert, checked, cookies, dateValue, digest, emailAddress, integer, mac, privatePage, sameToken, token, uuid, validToken, value } from './common.mjs';
 import { limited, loginMail } from './auth.mjs';
 import { queueMail } from './mail.mjs';
+import { storyMode, storySteps, storyTurnInput, storyTurn } from './story-dialogue.mjs';
 import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, post, submit } from './ui.mjs';
 
 import { templates } from './selfserve-catalogue.mjs';
 
-const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:2,fields:16,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
+const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:2,fields:16,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
 async function cleanPhoto(file) {
   if(!file) return null;
   let converted;
   try {
     const source=sharp(file.buffer,{limitInputPixels:40000000,failOn:'error'});
     const {format}=await source.metadata();
-    if(['jpeg','png','webp'].includes(format)) {
+    if(['jpeg','png','webp','heif','avif'].includes(format)) {
       // Orientation is applied before the output is resized and re-encoded without EXIF.
       converted=await source.rotate().resize(1800,1800,{fit:'inside',withoutEnlargement:true}).webp({quality:82}).toBuffer();
     }
   } catch { /* Let the validation error explain unsupported content safely. */ }
-  return assert(converted?.length>0&&converted,400,'Importez une photographie JPG, PNG ou WebP valide, de 5 Mo maximum.');
+  return assert(converted?.length>0&&converted,400,'Choisissez une photo JPG, PNG, WebP ou AVIF lisible de 8 Mo maximum. Si une photo iPhone ne s’ouvre pas, exportez-la en JPG.');
 }
 const productOf = (slug) => assert(Object.hasOwn(templates, slug) && templates[slug],404,'Ce modèle n’est pas disponible.');
 const browserName = (config) => config.live ? '__Host-mys_drafts' : 'mys_drafts';
@@ -61,7 +62,7 @@ async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl 
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl}),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-apercu">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-apercu"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-dialogue">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-dialogue"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const rawBrowser = (req) => cookies(req)[browserName(config)];
@@ -115,6 +116,27 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     +area('La lettre du Père Noël','santaNote',c.santaNote,'maxlength="850" spellcheck="true" rows="5"')
     +'<button type="button" class="button button--ghost" data-mys-letter-example="santaNote" hidden>Essayer une lettre du Père Noël</button>'
     +'</details>';
+  function guideHtml(path,mode) {
+    return `<section class="mys-guide" aria-labelledby="mys-guide-title" data-mys-guide data-mode="${e(mode)}" data-turn-endpoint="${path}/conversation">
+      <div class="mys-guide-kicker">LE STUDIO · JOYEUSES FÊTES</div>
+      <h2 id="mys-guide-title">Racontez votre Noël.</h2><p>Quelques mots suffisent pour commencer. Votre carte prend forme au fil des réponses.</p>
+      ${mode==='demo'?'<p class="mys-guide-note">Mode démonstration : exemples fictifs, aucune IA connectée.</p>':'<p class="mys-guide-note">Seul le texte que vous choisissez d’envoyer est transmis au guide. Les photos ne lui sont pas envoyées. N’indiquez pas d’informations sensibles.</p>'}
+      <div class="mys-guide-steps" aria-label="Choisir le chapitre"><label for="mys-guide-step">Travailler sur</label><select id="mys-guide-step" data-mys-guide-step>
+        ${Object.entries(storySteps).map(([k,v])=>`<option value="${k}">${e(v.label)}</option>`).join('')}</select>
+        <span data-mys-guide-progress>Étape 1 sur 5</span></div>
+      <div class="mys-guide-thread" role="log" aria-live="polite" aria-label="Conversation avec le guide">
+        <p data-role="assistant">${e(storySteps.opening.question)}</p></div>
+      <form data-mys-guide-form>
+        <label for="mys-story-message">Vos mots</label><textarea id="mys-story-message" name="storyMessage" rows="3" maxlength="2000" required placeholder="Cette année, j’aimerais raconter…"></textarea>
+        <div class="mys-guide-actions"><button type="submit" class="button button--pink">Écrire la suite</button><button type="button" class="button button--ghost" data-mys-guide-skip>Passer</button></div>
+      </form>
+      <div class="mys-guide-actions"><button type="button" class="button button--ghost" data-mys-guide-photo="photo">Ajouter la photo 1</button>
+      <button type="button" class="button button--ghost" data-mys-guide-photo="venue_photo">Ajouter la photo 2</button>
+      <button type="button" class="button button--ghost" data-mys-guide-full>Voir toute ma création</button></div>
+      <p class="mys-guide-note" role="status" data-mys-guide-status></p>
+      <noscript><p>Le dialogue interactif nécessite JavaScript. Le studio manuel et l’aperçu restent disponibles.</p></noscript>
+    </section>`;
+  }
   const route='/creer/brouillons/:id';
   const stamped=(draft, months)=>mac(config.secret,`selfserve:${draft.id}:${draft.template}:${draft.revision}:${productOf(draft.template).amount}:${months}:${config.termsVersion}`);
   const info=(d)=>productOf(d.template);
@@ -195,7 +217,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   router.get(route,async(req,res)=>{
     const d=await claim(req,await owned(db,req,req.params.id));
     const t=info(d), p=await getPurchase(d), path=pathTo(d.id);
-    const preview=btn('Voir mon aperçu privé',`${path}/apercu`,true);
+    const preview=btn('Voir tout mon aperçu',`${path}/apercu`,true);
     if(d.paid_at) {
       const guest=d.owner_id===null;
       const key=guest?guestKey(d.id,d.current_order_id):null;
@@ -229,14 +251,14 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +field('Signature (facultative)','signature',c.signature,'text','maxlength="72"')
       +field('Date (facultative)','date',c.date,'date')
       +field('Lieu (facultatif)','location',c.location,'text','maxlength="110"')
-      +`<label class="px-field"><span>${t.category==='mariage'?'Vous deux ❤️':'Votre photo de famille ou de vos proches'} (facultative)</span><small>${t.category==='mariage'?'Préférez un portrait de vous deux avec les visages près du centre.': 'Une photo que vous aimez : autour du sapin, à table, ou un souvenir de l’année. Choisissez une image que vous avez le droit de partager.'} 5 Mo maximum.</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>`
+      +`<label class="px-field"><span>${t.category==='mariage'?'Vous deux ❤️':'Votre photo de famille ou de vos proches'} (facultative)</span><small>${t.category==='mariage'?'Préférez un portrait de vous deux avec les visages près du centre.': 'Une photo que vous aimez : autour du sapin, à table, ou un souvenir de l’année. Choisissez une image que vous avez le droit de partager.'} 8 Mo maximum.</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>`
       +mediaRemoval('photo','retirer_photo','Retirer la photo actuelle',d.has_photo)
-      +(t.category==='mariage'?'<label class="px-field"><span>Le lieu de la cérémonie (facultatif)</span><small>Église, mairie ou domaine : une photo horizontale avec le lieu bien visible. 5 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp"></label>'
+      +(t.category==='mariage'?'<label class="px-field"><span>Le lieu de la cérémonie (facultatif)</span><small>Église, mairie ou domaine : une photo horizontale avec le lieu bien visible. 8 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>'
         +mediaRemoval('venue_photo','retirer_venue_photo','Retirer la photo du lieu',d.has_venue_photo):
         '<details class="mys-studio-sections" open><summary>Votre Noël en deux souvenirs (facultatif)</summary>'
          +field('Titre du premier chapitre (facultatif)','familyHeading',c.familyHeading,'text','maxlength="64" placeholder="Ceux qui comptent"')
         +area('Un souvenir avec vos proches','familyStory',c.familyStory,'maxlength="600" spellcheck="true" rows="4" placeholder="Le petit moment qu’on n’a pas envie d’oublier…"')
-        +'<label class="px-field"><span>Votre décor de Noël (facultatif)</span><small>Sapin, table, lumières de la maison ou une décoration qui a une histoire. 5 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp"></label>'
+        +'<label class="px-field"><span>Votre décor de Noël (facultatif)</span><small>Sapin, table, lumières de la maison ou une décoration qui a une histoire. 8 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>'
         +mediaRemoval('venue_photo','retirer_venue_photo','Retirer la photo des décorations',d.has_venue_photo)
         +area('Un mot sur votre décor','decorStory',c.decorStory,'maxlength="550" spellcheck="true" rows="4" placeholder="La tradition derrière cette photo, si vous le souhaitez… "')
         +'</details>'+festiveLetters(c))
@@ -249,15 +271,28 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         +'</details>':'')
       +'<p class="px-quiet" data-mys-save-status role="status">Le texte, les photos et les chapitres se mettent à jour dans l’aperçu après l’enregistrement.</p>'
       +submit('Enregistrer et voir mon aperçu'),'enctype="multipart/form-data" data-mys-draft-form');
+    const mode=!locked&&t.category==='voeux'?storyMode():null;
+    const guide=mode?guideHtml(path,mode):'';
+    const editor=mode?`${guide}<details class="mys-manual-edit" data-mys-manual-edit><summary>Modifier directement les textes ou les photos</summary>${edit}</details>`:edit;
     const paymentWaiting=locked && req.query.paiement==='confirmation';
     const editPanel=panel('Votre brouillon est privé',`<p>${e(euro(t.amount))} TTC uniquement au moment de publier. Aucun paiement demandé pour créer ou prévisualiser.</p>
       ${paymentWaiting?`<p role="status" data-mys-payment-poll="${path}/paiement-etat">Vérification du paiement… Votre lien et votre QR code apparaîtront après confirmation de Stripe.</p><p>${btn('Actualiser',path+'?paiement=confirmation',true)}</p>${post(path+'/verifier-paiement',submit('Vérifier auprès de Stripe',true))}`:''}
-      ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours.</p>':'<p class="mys-mobile-preview-link"><a href="#mys-studio-preview">Voir l’aperçu en direct ↓</a></p>'+edit}<p>${preview}</p>
+      ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours.</p>':'<p class="mys-mobile-preview-link"><a href="#mys-studio-preview">Voir l’aperçu en direct ↓</a></p>'+editor}<p${locked?'':' data-mys-full-preview'}>${preview}</p>
       ${locked&&!paymentWaiting?post(`${path}/annuler`,submit('Annuler cette tentative',true)):''}`);
     const draftPhoto=d.has_photo?`${path}/photo.webp`:null;
-    const side=locked?'':`<aside id="mys-studio-preview" tabindex="-1" class="mys-studio-side" aria-label="Aperçu de votre création"><h2>Aperçu privé</h2><p>Le filigrane disparaît à la publication.</p>
+    const side=locked?'':`<aside id="mys-studio-preview" tabindex="-1" class="mys-studio-side" aria-label="Aperçu de votre création"><h2>Aperçu privé</h2><p>Le filigrane disparaît à la publication. <a data-mys-open-full href="${path}/apercu">Voir toute ma création</a></p>
       <div class="mys-studio-side__preview" data-mys-studio-preview>${await renderPreview(d.template,c,draftPhoto,true,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null)}</div></aside>`;
     showPrivate(res,`Votre création · ${t.name}`,`<div class="mys-creation-stage">${editPanel}${side}</div>`,req.user,d.template);
+  });
+  router.post(`${route}/conversation`,async(req,res)=>{
+    assert(storyMode(),404,'Le guide n’est pas disponible.');
+    const d=await owned(db,req,req.params.id);
+    assert(d.template==='joyeuses-fetes',404,'Ce guide ne concerne pas ce modèle.');
+    assert(!d.paid_at&&d.payment_status!=='pending',409,'Le brouillon n’est plus modifiable.');
+    const data=storyTurnInput(req.body,d.contents);
+    await limited(db,req,config,'story-dialogue-ip',70,3600);
+    await limited(db,req,config,'story-dialogue-draft',26,3600,d.id);
+    res.json(await storyTurn(data));
   });
   router.post(`${route}/enregistrer`,async(req,_res,next)=>{
     await owned(db,req,req.params.id);
@@ -301,7 +336,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         proceed='<p>Le paiement est fermé dans cet environnement. Votre brouillon reste disponible.</p>';
       }
     }
-    showPrivate(res,'Votre aperçu privé',preview+panel('Avant de publier',`<p>${btn('Revenir à ma création',path,true)}</p>${proceed}`),req.user,d.template);
+    showPrivate(res,'Votre aperçu privé',`<div class="mys-full-preview" aria-label="Votre création en entier">${preview}</div>`+panel('Avant de publier',`<p>${btn('Revenir à ma création',path,true)}</p>${proceed}`),req.user,d.template);
   });
   router.post(`${route}/identification`,async(req,res)=>{
     const d=await owned(db,req,req.params.id);
