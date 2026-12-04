@@ -105,6 +105,12 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
   const withPhoto=result=>applyOccasionPhotoOffer(slug,request,state,photos,result);
   const applyTurn=result=>withPhoto(turn.apply(result));
   if(turn?.immediate)return withPhoto({mode,...turn.immediate});
+  // An occasion by itself tells us nothing about the guests or what will happen.
+  const topicOnly=/^(?:(?:une?|ma|mon|notre) )?(?:(?:soiree|fete|journee|invitation)(?: (?:de |du |d['’]))?)?(?:noel|fin d['’]annee|nouvel an|anniversaire|reveillon|paques|cremaillere|retrouvailles)[ .!]*$/u;
+  if(slug==='a-table'&&step==='opening'&&!current.message&&!current.story&&!turn.context.destinataires&&topicOnly.test(normalize(message))){
+    const reply=normalize(message).includes('noel')?'Avec qui aimeriez-vous passer ce Noël ?':'Qui aimeriez-vous retrouver pour l’occasion ?';
+    return applyTurn({mode,reply,patch:{},next:'detail'});
+  }
   const skip=/^(passer|je passe)[.! ]*$/i.test(message);
   const fields=final?Object.keys(limits).filter(k=>['message','title','story'].includes(k)&&Array.isArray(raw.eligible)&&raw.eligible.includes(k)):Object.keys(limits);
   if(skip||mode==='demo'||(final&&!fields.length)){
@@ -116,7 +122,9 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
   const finish=wantsToFinish(message);
   const beginning=(step==='opening'&&!current.message&&!current.story&&!finish);
   const memory=final?cleanOccasionMemory(state.occasionMemory):'';
-  const input={occasion:slug,step,current:{...current,...occasionArtFields(slug,state)},conversation:final?(memory?JSON.parse(memory):{}):turn.context,history,message,photos,legendes:[state.photoCaption,state.venueCaption].filter(Boolean)};
+  const input={occasion:slug==='a-table'?'invitation libre':slug,step,current:{...current,...occasionArtFields(slug,state)},conversation:final?(memory?JSON.parse(memory):{}):turn.context,history,message,photos,legendes:[state.photoCaption,state.venueCaption].filter(Boolean)};
+  // The working title belongs to the selected template, not to the customer's plans.
+  if(slug==='a-table'&&current.title===occasions[slug].name)input.current.title='';
   const schema={direction:occasionDirectionSchema,sceneQuote:nullable,reply:{type:'string'},ready:{type:'boolean'},photoQuestion:nullable,photoSlot:{type:'string',enum:['photo','venue_photo']},patch:{type:'object',additionalProperties:false,required:fields,properties:Object.fromEntries(fields.map(k=>[k,nullable]))}};
   const spoken=normalize([...history.filter(x=>x.role==='user').map(x=>x.text),message].join(' '));
   const options={env,fetchImpl};

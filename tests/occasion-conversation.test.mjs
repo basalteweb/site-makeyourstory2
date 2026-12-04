@@ -20,6 +20,14 @@ const knownAudienceQuestion=/\bqui\b[^?]*(?:invit|réun|autour|tabl)|(?:pour qui
 const supportInCard=/vous avez raison|bien noté|déjà dit|je comprends|c.est déjà fait/iu;
 const printable=state=>['title','message','story','signature','details','location','address','program'].map(k=>state[k]||'').join('\n');
 
+test('un thème seul appelle une question sans inventer un repas ni montrer du texte prématuré',async()=>{
+  const answer=await occasionTurn(slug,{step:'opening',message:'Soirée de noel'},{title:'À la même table'},{},{env,fetchImpl:()=>{throw new Error('Un thème seul ne nécessite pas de rédaction.');}});
+  assert.equal(answer.next,'detail');
+  assert.match(answer.reply,/qui.*Noël/iu);
+  assert.ok(!answer.patch.message&&!answer.patch.story&&!answer.patch.title);
+  assert.doesNotMatch(answer.reply,/table|repas|d[îi]ner/iu);
+});
+
 test('invitation de Noël entre amis : une relance incohérente et un message de service restent hors de la carte',async()=>{
   const opening=await turn('Soirée de Noël',{},[],{reply:'Avec qui passerez-vous cette soirée ?',ready:false},'opening');
   const audience=await turn('Nous souhaitons inviter nos amis',opening.state,previous(opening.answer.reply),{
