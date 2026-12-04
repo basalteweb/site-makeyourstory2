@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rev=${1:?revision}
+scope=${2:-complet}
+[[ $scope == complet || $scope == noel ]] || { echo 'Recette attendue : complet ou noel' >&2; exit 2; }
 suite=mys-atelier-test-$rev-$$
 net=$suite-net
 db=$suite-db
@@ -20,5 +22,5 @@ docker run -d --name "$app" --network "$net" --env-file <(docker exec makeyourst
   -e APP_MODE=test -e MAIL_MODE=outbox -e APP_URL=http://127.0.0.1:3000 -e CHECKOUT_ENABLED=false -e SELFSERVE_ENABLED=true -e LEGACY_CHECKOUT_ENABLED=false \
   -e DATABASE_URL="postgres://postgres:$password@$db:5432/postgres" "$image" >/dev/null
 for i in {1..45}; do docker exec "$app" node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1))" >/dev/null 2>&1 && break; sleep 1; done
-docker exec "$app" node bin/verifier-atelier-occasions.mjs
+if [[ $scope == complet ]]; then docker exec "$app" node bin/verifier-atelier-occasions.mjs; fi
 docker exec "$app" node bin/verifier-noel-recit.mjs

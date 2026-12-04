@@ -63,7 +63,7 @@ test('un souvenir confirmé nourrit une ouverture vide et des chapitres lisibles
  const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test'};
  const scene='Ce Noël, nous irons chercher notre étoile dans la boîte à biscuits.';
  const raw={step:'finale',message:'Composer la carte',eligible:['message','familyHeading','familyStory','decorHeading','ending']};
- const story='Cette année, l’étoile nous attend dans sa boîte à biscuits.\n\n'+('Nous la gardons pour notre sapin. '.repeat(19));
+ const story='Cette année, l’étoile nous attend dans sa boîte à biscuits.\n\nToute l’année, il suffit de savoir qu’elle est là. Pour Noël, c’est elle qu’on ira chercher. Notre trésor à nous se contente de fer blanc.';
  const answer={patch:{message:'Nous vous envoyons une étoile de notre sapin.',familyHeading:'La boîte à biscuits',familyStory:story,ending:'De notre sapin au vôtre, joyeux Noël !'}};
  const result=await storyTurn(storyTurnInput(raw,{familyStory:scene}),{env,fetchImpl:async(_url,req)=>{
    const body=JSON.parse(req.body);
@@ -398,4 +398,46 @@ test('une nouvelle précision nominative remplace l’âge de cet enfant uniquem
   const options=christmasModel([{patch:{familyStory:corrected}}]);
   const result=await storyTurn(storyTurnInput({step:'family',message:text},past),options);
   assert.equal(options.calls,1);assert.equal(result.patch.familyStory,corrected);
+});
+
+test('la finale sépare réellement le vœu, le souvenir parental et la chute dans la réponse observée',async()=>{
+  const wish='À vous, mes amis, je souhaite des fêtes qui laissent le temps s’étirer et les retrouvailles durer encore un peu.';
+  const mixed='Dans la maison, le sapin a pris place au milieu de nous, avec nos deux fils autour : l’un a 6 ans, l’autre 1 an. '+wish;
+  const abstract='Le sapin a trouvé sa place au milieu de nous, et ce geste en famille dit déjà Noël. Avec nos deux fils autour, l’un de 6 ans, l’autre de 1 an, il devient plus qu’un arbre : un rendez-vous simple, au milieu de nous, qui annonce la fête sans en faire trop.';
+  const parental='Six ans pour notre grand, un an pour son petit frère. Si nous pouvions garder une décoration pour les Noëls à venir, ce serait celle-là : nos garçons à cet âge précis, autour du sapin avec nous.';
+  const ending='Les amis, on vous embrasse bien fort.';
+  const bad={patch:{message:mixed,familyStory:abstract,ending:'Un an et six ans autour du sapin. '+ending}};
+  const corrected={patch:{message:mixed,familyStory:parental,ending:'Un an et six ans autour du sapin. '+ending}};
+  const options=christmasModel([bad,corrected],(input,attempt)=>{
+    if(attempt)assert.match(input.pointsAReprendre.join(' '),/symbolise|répète une expression/);
+  });
+  const result=await storyTurn(storyTurnInput({step:'finale',message:'Composer la carte',eligible:['message','familyStory','ending']},{audience:'mes amis',familyStory:treeNote}),options);
+  assert.equal(options.calls,2);
+  assert.equal(result.patch.message,wish);assert.equal(result.patch.familyStory,parental);assert.equal(result.patch.ending,ending);
+  assert.doesNotMatch(result.patch.message+' '+result.patch.ending,/sapin|\bans?\b/i);
+});
+
+test('la composition garde une dédicace déjà écrite si la nouvelle ouverture est seulement un résumé',async()=>{
+  const dedication='Pour les amis qui nous manquent, un peu de tendresse à glisser dans la poche.';
+  const summary='Un an pour notre petit et six ans pour notre grand. Le sapin se dresse entre nos deux garçons.';
+  const options=christmasModel([{patch:{message:summary,familyStory:treeChapter}}]);
+  const result=await storyTurn(storyTurnInput({step:'finale',message:'Composer la carte',eligible:['message','familyStory']},{message:dedication,familyStory:treeNote}),options);
+  assert.equal(options.calls,1);assert.equal(result.patch.message,dedication);assert.equal(result.patch.familyStory,treeChapter);
+});
+test('les choix manuels de l’ouverture restent intacts quand seul le chapitre est rédigé',async()=>{
+  const fixed='À six ans, les histoires n’ont pas de fin. À toi cette lettre.';
+  const result=await storyTurn(storyTurnInput({step:'finale',message:'Composer la carte',eligible:['familyStory']},{message:fixed,familyStory:treeNote}),
+    christmasModel([{patch:{message:'Tentative de retouche.',familyStory:treeChapter}}]));
+  assert.equal(result.patch.message,undefined);assert.equal(result.patch.familyStory,treeChapter);
+});
+test('les titres et intertitres proposent un angle sans annoncer à nouveau les âges du chapitre',async()=>{
+  for(const key of ['title','familyHeading','decorHeading']){
+    const options=christmasModel([{patch:{[key]:'Un et six ans à Noël'}},{patch:{[key]:'À leur hauteur'}}],(input,attempt)=>{
+      if(attempt)assert.match(input.pointsAReprendre.join(' '),/titre.*âges/);
+    });
+    const data=storyTurnInput({step:'finale',message:'Composer la carte',eligible:[key]},
+      {familyStory:treeChapter,decorStory:otherScene});
+    const result=await storyTurn(data,options);
+    assert.equal(options.calls,2);assert.equal(result.patch[key],'À leur hauteur');assert.equal(result.patch.familyStory,undefined);
+  }
 });

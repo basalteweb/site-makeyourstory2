@@ -124,12 +124,36 @@ const chapters=nodes.filter(n=>hasClass(n,'mf-memory-text')).map(n=>content(n).t
 console.log('NOEL_OUVERTURE_FICTIVE',JSON.stringify(opening));
 console.log('NOEL_SOUVENIR_FICTIF',JSON.stringify(chapters.join('\n\n')));
 assert.ok(opening&&chapters.length,'Il faut des vœux et au moins un souvenir distinct.');
-const ages=words(chapters.join(' ')).join(' ');
-assert.match(ages,/\bsix (?:ans|et (?:un|une))\b/,'Les six ans du fils aîné sont absents du souvenir.');
-assert.match(ages,/\bun (?:petit |seul )?an\b|\bune (?:annee|bougie)\b/,'L’âge du plus jeune est absent du souvenir.');
-assert.match(ages,/\bsapin\b|\barbre\b/,'Le sapin a disparu du souvenir.');
-assert.match(words(opening).join(' '),/\b(?:vous|vos|votre|amis|amitie|joyeux|joyeuses|heureux|belles fetes|bonnes fetes|tendres fetes)\b/,'Les vœux doivent s’adresser aux amis.');
-const parts=[opening,...chapters];
+const ending=nodes.filter(n=>hasClass(n,'mf-ending')).map(n=>content(n).trim()).filter(Boolean);
+const headings=nodes.filter(n=>['h1','h2'].includes(n.tagName)).map(content);
+const captions=nodes.filter(n=>hasClass(n,'mys-photo-caption')).map(content);
+const parts=[opening,...chapters,...ending];
+const normalized=text=>words(text).join(' ');
+const chapterText=normalized(chapters.join(' '));
+const openingText=normalized(opening);
+const allCardCopy=[...parts,...headings,...captions].map(normalized);
+// Count concrete age expressions, including a shared unit (“six et un an”).
+// Wishes referring to the coming years contain no such age.
+for(const [age,expression] of [
+  ['six ans',/\bsix (?:ans?|printemps)\b|\bsix(?= et un (?:an|printemps)\b)/gu],
+  ['un an',/\bun (?:petit |seul )?(?:an|printemps)\b|\b(?:douze|12) mois\b|\bun(?= et six (?:ans|printemps)\b)|\bune annee de vie\b/gu]
+]){
+  const count=text=>[...text.matchAll(expression)].length;
+  for(const field of ['message','ending']){
+    assert.equal(count(normalized(fields.get(field)||'')),0,age+' est déjà écrit dans le champ enregistré '+field+'.');
+  }
+  assert.equal(count(chapterText),1,age+' doit être dit une fois dans le souvenir.');
+  assert.equal(allCardCopy.reduce((total,part)=>total+count(part),0),1,age+' doit rester dans le souvenir, y compris à la dernière page.');
+}
+assert.match(chapterText,/\b(?:sapin|arbre)\b/,'Le sapin a disparu du souvenir.');
+assert.match(openingText,/\b(?:vous|vos|votre|votres|votre famille|mes amis|nos amis|chers amis|les amis|a tous|a chacun|joyeux noel|bonnes fetes|belles fetes)\b/u,'Les vœux doivent s’adresser aux amis.');
+assert.doesNotMatch(openingText,/\b(?:nos|mes|les) (?:deux|2) (?:fils|garcons?|enfants?|petits)\b|\b(?:aine|grand)\b.{0,90}\b(?:cadet|benjamin|plus jeune|petit dernier)\b/u,'L’ouverture énumère déjà les enfants du chapitre.');
+const tree=/\b(?:sapin|arbre|branches?|guirlandes?)\b/u;
+const retellsScene=/\b(?:nous (?:avons|avions) fait|on a fait|reunis|rassembles|installe|decore|orne|prepare|fait le sapin|accroch[a-z]*|notre aine|notre cadet|nos fils|nos garcons)\b/u;
+assert.ok(!(tree.test(openingText)&&retellsScene.test(openingText)),'Les vœux recommencent le récit du sapin.');
+assert.ok([...chapterText.matchAll(/\bau milieu de nous\b/gu)].length<2,'Le chapitre répète « au milieu de nous ».');
+assert.doesNotMatch(chapterText,/\bsans en faire trop\b/u);
+assert.doesNotMatch(chapterText,/\b(?:dans (?:cette|la|une) annexe|(?:ce chapitre|ce passage|cette annexe) (?:raconte|explique|illustre|montre)|comme (?:nous l avons|on l a) (?:deja )?(?:dit|raconte) (?:plus haut|avant|sur la page precedente)|sur (?:la|cette) (?:photo|image) (?:jointe )?(?:on (?:voit|retrouve)|vous (?:voyez|retrouvez)))\b/u,'Le souvenir doit être raconté directement au lecteur.');
 for(let i=0;i<parts.length;i++){
   assert.ok(sharedRun(parts[i],brief)<12,'Une page recycle une longue suite du brief brut.');
   for(let j=0;j<i;j++)assert.ok(sharedRun(parts[i],parts[j])<9,'Deux pages réutilisent le même passage.');

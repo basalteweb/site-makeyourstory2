@@ -101,3 +101,25 @@ test('un brouillon à trois paragraphes conserve la dédicace en tête et la chu
   assert.equal(copy(html,'mw-greeting'),wish);
   assert.equal(first(html),memory+'\n\n'+reflection);
 });
+
+const fleetingScene='Dans la maison, le sapin a pris place au milieu de nous, avec nos deux fils autour : l’un a 6 ans, l’autre 1 an.';
+const readerWish='À vous, mes amis, je souhaite des fêtes qui laissent le temps s’étirer et les retrouvailles durer encore un peu.';
+const treeChapter='Le sapin a trouvé sa place au milieu de nous, et ce geste en famille dit déjà Noël. Avec nos deux fils autour, l’un de six ans, l’autre de un an, il devient plus qu’un arbre : un rendez-vous simple, au milieu de nous, qui annonce la fête sans en faire trop.';
+
+test('un ancien brouillon peut exprimer deux fois les mêmes âges et la même scène en d’autres mots',()=>{
+  const html=render({message:fleetingScene+' '+readerWish,familyStory:treeChapter});
+  assert.equal(copy(html,'mw-greeting'),readerWish);
+  assert.equal(first(html),treeChapter);
+  const old=renderFetes({...modern,winterStoryEdition:false,message:fleetingScene+' '+readerWish,familyStory:treeChapter});
+  assert.equal(copy(old,'mw-greeting'),fleetingScene+' '+readerWish);
+});
+
+test('mêmes âges, mais un lieu, un prénom, une action ou une autre occasion restent dans l’ouverture',()=>{
+  for(const detail of ['Chez Mamie à Lyon','Pour Liam','Après notre promenade','Pour la première fois','Dans le salon','Au marché de Noël']){
+    const sentence=detail+', nous avons décoré le sapin avec nos deux fils de 6 ans et 1 an.';
+    const html=render({message:sentence+' '+readerWish,familyStory:treeChapter});
+    assert.equal(copy(html,'mw-greeting'),sentence+' '+readerWish,detail);
+  }
+  assert.equal(copy(render({message:fleetingScene,familyStory:treeChapter}),'mw-greeting'),fleetingScene);
+  assert.equal(copy(render({message:fleetingScene+' '+readerWish,familyStory:treeChapter.replace('six ans','sept ans')}),'mw-greeting'),fleetingScene+' '+readerWish);
+});

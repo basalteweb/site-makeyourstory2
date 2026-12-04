@@ -46,6 +46,52 @@ function withoutShared(text,other) {
   return changed?kept:text;
 }
 
+const ageWords='un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize'.split(' ');
+const agePattern=new RegExp('\\b(\\d{1,2}|'+ageWords.join('|')+'|une) (?:ans?|annees?)\\b','gu');
+function agesIn(text) {
+  return Array.from(text.matchAll(agePattern),([,age])=>/^\d+$/u.test(age)?Number(age):age==='une'?1:ageWords.indexOf(age)+1);
+}
+const familyAroundTreeWords=new Set(('a ai as au aux ce cet cette ces chez d dans de des du en et il ils la le les l leur leurs un une autre '+
+  'avec nos notre nous mes mon ma sa son ses on y pour tout tous ensemble autour milieu plus petit petits premier dernier aine cadet '+
+  'ans an annees ages age arbre sapin noel famille enfants fils filles garcons lutins freres soeurs deux branches '+
+  'avons ont fait faire decore decoree decorer installe installee installer prepare preparer pris trouve place etaient etait est sont etions reuni reunis reunies').split(/\s+/u));
+
+// Especially old drafts often reformulated the two children's ages twice.
+// Only discard a plain recital of those same facts beside a separate wish.
+// Names, locations, actions and other words outside this narrow vocabulary stay.
+function withoutRepeatedFamilyAges(message,stories) {
+  if(!message)return message;
+  const blocks=paragraphs(message).map(parts);
+  const wish=blocks.flat().some(sentence=>{
+    const text=wording(sentence);
+    return /\b(vous|vos|toi|tes|amis|tous)\b/u.test(text)&&/\b(souhait\w*|fetes|voeux|joyeux|noel|embrass\w*)\b/u.test(text);
+  });
+  if(!wish)return message;
+  const tree=/\b(sapin|arbre)\b/u;
+  const children=/\b(fils|filles|enfants|garcons|lutins|freres|soeurs)\b/u;
+  const memories=stories.flatMap(paragraphs).map(wording).filter(p=>tree.test(p)&&children.test(p));
+  let changed=false;
+  const kept=blocks.map(sentences=>sentences.filter(sentence=>{
+    const line=wording(sentence);
+    if(!tree.test(line)||!children.test(line))return true;
+    const ages=agesIn(line);
+    if(ages.length!==2||ages[0]===ages[1])return true;
+    // “Dans la maison” is the neutral indoor setting. A particular room,
+    // surname, town, other year or another decoration is an additional fact.
+    const vocabulary=line.replace(/\b(?:dans la maison|a la maison|cette annee)\b/gu,' ').replace(agePattern,' ').trim().split(/\s+/u);
+    if(vocabulary.some(word=>!familyAroundTreeWords.has(word)))return true;
+    const same=memories.some(p=>{
+      const theirs=agesIn(p);
+      if(theirs.length!==2||ages[0]!==theirs[0]||ages[1]!==theirs[1])return false;
+      const specific=line.match(/\b(fils|filles|garcons|freres|soeurs)\b/u)?.[1];
+      return !specific||p.split(' ').includes(specific);
+    });
+    if(same)changed=true;
+    return !same;
+  }).join(' ')).filter(Boolean);
+  return changed?kept.join('\n\n'):message;
+}
+
 function arrangeWinterText(raw) {
   const draft={...raw};
   draft.decorStory=withoutShared(draft.decorStory,draft.familyStory);
@@ -83,6 +129,7 @@ function arrangeWinterText(raw) {
       draft.message='À vous qui ouvrez ces pages, joyeux Noël.';
     }
   }
+  draft.message=withoutRepeatedFamilyAges(draft.message,[draft.familyStory,draft.decorStory]);
   if(draft.ending)draft.ending=withoutShared(draft.ending,[draft.message,draft.familyStory,draft.decorStory].filter(Boolean).join('\n\n'));
   return draft;
 }
