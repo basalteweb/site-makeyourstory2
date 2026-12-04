@@ -56,6 +56,13 @@ async function renderDesign(slug, c) {
     : (await import('./template-joyeuses-fetes.mjs')).renderFetes;
   return renderer(c);
 }
+const previewBody = (markup, isPrivate) => isPrivate
+  ? `<div class="mys-private-render"><div class="mys-private-render__body">${markup}</div><span class="mys-preview-imprint" aria-hidden="true"></span></div>`
+  : markup;
+const blankPreview = '<p>Ajoutez un titre pour voir apparaître votre création.</p>';
+async function renderPreview(slug, c, photoUrl, isPrivate = true) {
+  return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl}),isPrivate) : blankPreview;
+}
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
   `<link rel="stylesheet" href="/assets/mys-selfserve.css">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js"></script></head>`);
 
@@ -150,9 +157,16 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       const live=p?.public_key&&new Date(p.expires_at)>new Date();
       const publicUrl=live?`${config.origin}${publicTo(p.public_key)}`:'';
       showPrivate(res,t.name,panel(live?'Votre création est publiée':'Votre création n’est pas en ligne',live
-        ? `<p>Votre page est accessible aux personnes disposant du lien.</p><p><a href="${e(publicUrl)}">${e(publicUrl)}</a></p>
-          <div class="button-row">${btn('Afficher le faire-part',publicUrl)}${btn('Télécharger le QR code',`${path}/qr.png`,true)}</div>
-          ${post(`${path}/depublier`,submit('Dépublier la création',true))}`
+        ? `<div class="mys-share-card" data-mys-share>
+          <a class="mys-share-card__qr" href="${e(publicUrl)}" aria-label="Ouvrir votre création publiée"><img src="${path}/qr.png?afficher=1" width="216" height="216" alt="QR code de votre invitation publiée"></a>
+          <div class="mys-share-card__info"><p>Scannez ce QR code sur un autre appareil. Depuis ce téléphone, partagez le lien directement.</p>
+            <label class="px-field"><span>Lien de votre création</span><input type="url" readonly value="${e(publicUrl)}" data-mys-public-link></label>
+            <div class="button-row"><button type="button" class="button button--pink" data-mys-native-share hidden>Partager</button>
+              <button type="button" class="button button--ghost" data-mys-copy-share hidden>Copier le lien</button>
+              ${btn('Ouvrir ma création',publicUrl,true)}${btn('Télécharger le QR code',`${path}/qr.png`,true)}</div>
+            <p class="px-quiet" role="status" data-mys-share-status></p>
+          </div></div>
+          <details class="mys-unpublish"><summary>Gérer la publication</summary>${post(`${path}/depublier`,submit('Dépublier la création',true))}</details>`
         : '<p>La publication est expirée, désactivée ou remboursée.</p>')+preview+' '+btn('Voir ma commande',`/espace/commandes/${d.current_order_id}`,true),req.user,d.template);
       return;
     }
@@ -175,9 +189,15 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         +'</details>':'')
       +'<p class="px-quiet" data-mys-save-status role="status">Le texte est enregistré pendant que vous écrivez. La photo est enregistrée avec le bouton ci-dessous.</p>'
       +submit('Enregistrer et voir mon aperçu'),'enctype="multipart/form-data" data-mys-draft-form');
-    showPrivate(res,`Votre création · ${t.name}`,panel('Votre brouillon est privé',`<p>${e(euro(t.amount))} TTC uniquement au moment de publier. Aucun paiement demandé pour créer ou prévisualiser.</p>
-      ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours. Si vous avez payé, actualisez la page après la confirmation de Stripe.</p>':edit}<p>${preview}</p>
-      ${locked?post(`${path}/annuler`,submit('Annuler cette tentative',true)):''}`),req.user,d.template);
+    const paymentWaiting=locked && req.query.paiement==='confirmation' && d.owner_id===req.user?.id;
+    const editPanel=panel('Votre brouillon est privé',`<p>${e(euro(t.amount))} TTC uniquement au moment de publier. Aucun paiement demandé pour créer ou prévisualiser.</p>
+      ${paymentWaiting?`<p role="status" data-mys-payment-poll="${path}/paiement-etat">Vérification du paiement… Votre lien et votre QR code apparaîtront après confirmation de Stripe.</p><p>${btn('Actualiser',path+'?paiement=confirmation',true)}</p>`:''}
+      ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours.</p>':edit}<p>${preview}</p>
+      ${locked&&!paymentWaiting?post(`${path}/annuler`,submit('Annuler cette tentative',true)):''}`);
+    const draftPhoto=d.has_photo?`${path}/photo.webp`:null;
+    const side=locked?'':`<aside class="mys-studio-side" aria-label="Aperçu de votre création"><h2>Aperçu privé</h2><p>Le filigrane disparaît à la publication.</p>
+      <div class="mys-studio-side__preview" data-mys-studio-preview>${await renderPreview(d.template,c,draftPhoto)}</div></aside>`;
+    showPrivate(res,`Votre création · ${t.name}`,`<div class="mys-creation-stage">${editPanel}${side}</div>`,req.user,d.template);
   });
   router.post(`${route}/enregistrer`,async(req,_res,next)=>{
     await owned(db,req,req.params.id);
@@ -194,16 +214,16 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       await tx.query(`update selfserve_drafts set contents=$2,revision=revision+1,updated_at=now(),
         photo=case when $3::bytea is not null then $3::bytea when $4 then null else photo end where id=$1`,
         [d.id,contents,photo,checked(req.body.retirer_photo)]);
-      return {id:d.id,revision:d.revision+1};
+      return {id:d.id,revision:d.revision+1,template:d.template,contents,hasPhoto:!!photo||(d.has_photo&&!checked(req.body.retirer_photo))};
     });
-    if(req.get('x-studio')==='1') return res.json({revision:saved.revision});
+    if(req.get('x-studio')==='1') return res.json({revision:saved.revision,html:await renderPreview(saved.template,saved.contents,saved.hasPhoto?`${pathTo(saved.id)}/photo.webp`:null)});
     res.redirect(303,`${pathTo(saved.id)}/apercu`);
   });
   router.get(`${route}/apercu`,async(req,res)=>{
     const d=await claim(req,await owned(db,req,req.params.id));
     const t=info(d), path=pathTo(d.id), p=await getPurchase(d);
     const c=d.paid_at&&p ? p.snapshot : d.contents;
-    const preview=c.title?await renderDesign(d.template,{...c,photoUrl:d.has_photo?`${path}/photo.webp`:null}):'<p>Ajoutez d’abord un titre pour prévisualiser votre création.</p>';
+    const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at);
     let proceed='';
     if(!d.paid_at&&c.title) {
       if(d.owner_id&&config.publicCheckout&&config.selfserveEnabled) {
@@ -275,6 +295,12 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     await stripe.abandon(assert(await one(db,'select * from orders where id=$1',[d.current_order_id]),404,'Tentative introuvable.'));
     res.redirect(303,pathTo(d.id));
   });
+  router.get(`${route}/paiement-etat`,auth.require,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    assert(d.owner_id===req.user.id,404,'Création introuvable.');
+    privatePage(res);
+    res.json({state:d.paid_at?'paid':d.payment_status==='pending'?'pending':'stopped'});
+  });
   router.post(`${route}/depublier`,auth.require,async(req,res)=>{
     const d=await owned(db,req,req.params.id);
     assert(d.owner_id===req.user.id&&d.paid_at,404,'Création introuvable.');
@@ -287,7 +313,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const purchase=await getPurchase(d);
     const p=await livePurchase(purchase?.public_key);
     privatePage(res);
-    res.set('Content-Disposition','attachment; filename="makeyourstory-qr.png"').type('png')
+    res.set('Content-Disposition',req.query.afficher==='1'?'inline':'attachment; filename="makeyourstory-qr.png"').type('png')
       .send(await QRCode.toBuffer(`${config.origin}${publicTo(p.public_key)}`,{width:640,margin:4,errorCorrectionLevel:'M'}));
   });
   const sendPhoto=(res,photo)=>{

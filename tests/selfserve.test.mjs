@@ -73,6 +73,7 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   assert.equal(save.headers.get('location'),draft+'/apercu');
   const preview=await (await expectStatus(await alice(draft+'/apercu'),200)).text();
   assert.match(preview,/Alice &amp; Bob/);
+  assert.match(preview,/mys-preview-imprint/);
   const photo=await expectStatus(await alice(draft+'/photo.webp'),200);
   const sanitized=await sharp(Buffer.from(await photo.arrayBuffer())).metadata();
   assert.equal(sanitized.exif,undefined);assert.equal(sanitized.width,18);
@@ -95,6 +96,9 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   const pay=await expectStatus(await alice(draft+'/payer',{terms:'on',validation:stamp,amount:'1'}),303);
   assert.equal(pay.headers.get('location'),'https://checkout.stripe.com/c/pay/localtest');
   assert.equal(checkout.amount_total,1490);assert.equal(checkout.customer_email,'alice@example.invalid');
+  assert.match(await (await expectStatus(await alice(draft+'?paiement=confirmation'),200)).text(),/data-mys-payment-poll/);
+  assert.deepEqual(await (await expectStatus(await alice(draft+'/paiement-etat'),200)).json(),{state:'pending'});
+  await expectStatus(await anon(draft+'/paiement-etat'),303);
   await expectStatus(await alice(draft+'/payer',{terms:'on',validation:stamp}),303);
   assert.equal(created,1);
   await expectStatus(await alice(draft+'/enregistrer',{title:'Brouillon modifié',revision:'1'}),409);
@@ -127,6 +131,16 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   const publicHtml=await publicPage.text();
   assert.match(publicHtml,/Alice &amp; Bob/);assert.match(publicHtml,/Venez célébrer avec nous/);
   assert.doesNotMatch(publicHtml,/Brouillon modifié/);
+  assert.doesNotMatch(publicHtml,/mys-preview-imprint/);
+  assert.doesNotMatch(await (await expectStatus(await alice(draft+'/apercu'),200)).text(),/mys-preview-imprint/);
+  const completed=await (await expectStatus(await alice(draft+'?paiement=confirmation'),200)).text();
+  assert.match(completed,/qr\.png\?afficher=1/);
+  assert.match(completed,/data-mys-public-link/);
+  assert.match(completed,/Copier le lien/);
+  const inlineQr=await expectStatus(await alice(draft+'/qr.png?afficher=1'),200);
+  assert.equal(inlineQr.headers.get('content-disposition'),'inline');
+  assert.match(inlineQr.headers.get('content-type'),/^image\/png/);
+  assert.deepEqual(await (await expectStatus(await alice(draft+'/paiement-etat'),200)).json(),{state:'paid'});
   await expectStatus(await anon('/i/'+p.public_key+'/photo.webp'),200);
   await expectStatus(await alice(draft+'/qr.png'),200);
   await expectStatus(await alice(draft+'/depublier',{}),303);

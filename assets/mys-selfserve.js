@@ -18,6 +18,8 @@ if(form){
         const data=await response.json();
         if(!response.ok||!Number.isInteger(data.revision)) throw new Error('Brouillon non enregistré');
         revision.value=String(data.revision);
+        const side=document.querySelector('[data-mys-studio-preview]');
+        if(side&&typeof data.html==='string') side.innerHTML=data.html;
         status.textContent='Texte enregistré. Utilisez le bouton ci-dessous pour enregistrer la photo et revoir l’aperçu.';
       }catch{
         status.textContent='Enregistrement automatique non confirmé. Utilisez le bouton avant de quitter.';
@@ -69,4 +71,46 @@ if(wedding&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     },{threshold:.18});
     wedding.querySelectorAll('[data-eternite-reveal]').forEach(chapter=>observer.observe(chapter));
   }
+}
+
+const shareCard=document.querySelector('[data-mys-share]');
+if(shareCard){
+  const link=shareCard.querySelector('[data-mys-public-link]');
+  const copy=shareCard.querySelector('[data-mys-copy-share]');
+  const share=shareCard.querySelector('[data-mys-native-share]');
+  const hint=shareCard.querySelector('[data-mys-share-status]');
+  copy.hidden=false;
+  copy.addEventListener('click',async()=>{
+    try {
+      await navigator.clipboard.writeText(link.value);
+      hint.textContent='Lien copié.';
+    } catch {
+      link.focus();
+      link.select();
+      hint.textContent='Le lien est sélectionné : vous pouvez le copier.';
+    }
+  });
+  if(typeof navigator.share==='function'){
+    share.hidden=false;
+    share.addEventListener('click',async()=>{
+      try {await navigator.share({title:'Mon invitation MakeYourStory',url:link.value});}
+      catch(error){if(error.name!=='AbortError') hint.textContent='Vous pouvez copier le lien pour le partager.';}
+    });
+  }
+}
+const waiting=document.querySelector('[data-mys-payment-poll]');
+if(waiting){
+  let tries=0;
+  async function checkPayment(){
+    if(++tries>30){waiting.textContent='La confirmation prend plus de temps que prévu. Utilisez Actualiser sans repayer.';return;}
+    try {
+      const response=await fetch(waiting.dataset.mysPaymentPoll,{credentials:'same-origin',cache:'no-store'});
+      if(response.ok){
+        const {state}=await response.json();
+        if(state==='paid'||state==='stopped'){location.replace(location.pathname);return;}
+      }
+    } catch {}
+    setTimeout(checkPayment,2000);
+  }
+  setTimeout(checkPayment,1400);
 }
