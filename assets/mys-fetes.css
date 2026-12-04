@@ -66,3 +66,44 @@
  @keyframes mf-rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
  @keyframes mf-shimmer{0%{opacity:0;transform:translateY(7px)}47%{opacity:.9}100%{opacity:.38;transform:none}}
 }
+.mf-story-card .mf-hero{min-height:clamp(605px,86svh,770px)}
+.mf-open{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:48px;margin:27px auto 0;padding:8px 18px;border:1px solid #e8c98c82;background:#192a2080;color:#ffe9bd;font:650 clamp(11px,1.35cqw,14px)/1.4 system-ui,sans-serif;text-decoration:none}
+.mf-open:hover{background:#e2c48124}
+.mf-open:focus-visible,.mf-chapters:focus-visible{outline:2px solid #ffe4a3;outline-offset:4px}
+.mf-open span{font-size:17px}
+.mf-chapters{position:relative;scroll-margin-top:14px}
+.mf-memory{min-height:345px;display:grid;align-items:center;justify-items:center;gap:clamp(20px,5cqw,70px);padding:clamp(38px,8cqw,110px) clamp(24px,8cqw,120px);background:#152a22;position:relative;text-align:center}
+.mf-memory--has-photo{grid-template-columns:repeat(2,minmax(0,1fr));text-align:left}
+.mf-memory--decor{background:radial-gradient(ellipse at 75% 4%,#3c3925,#203229 64%,#12251e);text-align:right}
+.mf-memory--decor:not(.mf-memory--has-photo){text-align:center}
+.mf-memory--decor .mf-memory-photo{order:2}
+.mf-memory-copy{width:min(100%,520px);overflow-wrap:anywhere}
+.mf-card :is(.mf-memory,.mf-mail) h2{color:#fff3dc;font:400 clamp(36px,6.1cqw,78px)/1.01 Georgia,'Times New Roman',serif;letter-spacing:-.05em;text-wrap:balance;margin:0}
+.mf-memory-text{margin:20px 0 0;color:#f1e7d6;font-size:clamp(16px,1.9cqw,22px);white-space:pre-wrap;text-wrap:pretty}
+.mf-memory-photo{margin:0;width:100%;padding:5px;border:1px solid #e9c99082;box-shadow:0 12px 30px #05160fb0;transform:rotate(-1.6deg);max-width:680px;background:#1a2e24}
+.mf-memory--decor .mf-memory-photo{transform:rotate(1.6deg)}
+.mf-memory-photo img{width:100%;height:auto;max-height:490px;object-fit:contain;display:block}
+.mf-letter{position:relative;display:grid;min-height:520px;justify-items:end;align-items:center;isolation:isolate;padding:clamp(48px,7cqw,105px) clamp(22px,6cqw,100px);
+ background:linear-gradient(90deg,#17211b30 0%,#1d211685 50%,#1820199c 100%),url("/assets/mys-fetes-atelier.webp?v=20261204-lettres") center/cover no-repeat,#252419}
+.mf-letter--elves{justify-items:start;background-position:72% center}
+.mf-mail{width:min(100%,580px);position:relative;text-align:left;background:repeating-linear-gradient(45deg,#552a1910 0 1px,transparent 1px 5px),radial-gradient(ellipse at 35% 25%,#fff5df,#f0dfc0 78%);color:#322216;padding:clamp(23px,5cqw,65px);box-shadow:0 22px 65px #0e120fc4;outline:1px solid #8b5a3f77;outline-offset:-10px;overflow-wrap:anywhere}
+.mf-card .mf-mail h2{color:#3f2520;font-size:clamp(34px,4.6cqw,59px)}
+.mf-mail .mf-kicker{color:#704e2d;margin:0 0 12px}
+.mf-letter-copy{font-size:clamp(17px,2.1cqw,24px);line-height:1.55;white-space:pre-wrap;margin:20px 0 0}
+.mf-letter-signature{color:#6e302b;font-style:italic;font-size:clamp(19px,2.6cqw,30px);margin:18px 0 0}
+.mf-envelope-seal{position:absolute;right:17px;top:-21px;background:radial-gradient(circle at 30% 26%,#bd5650,#7d2a27 69%,#5f201e);border:1px solid #eac1965e;box-shadow:0 7px 12px #511e2590,inset 0 0 0 4px #be716337;display:grid;place-items:center;width:49px;height:49px;border-radius:49% 53% 46% 54%;color:#ffe0a9;font-size:23px}
+.mf-ending{padding:53px 20px 42px;text-align:center;color:#e8c990;background:radial-gradient(ellipse at 50% 0%,#223b29,#0b211b 80%)}
+.mf-ending p{margin:8px auto 0;font-size:clamp(18px,3cqw,27px);font-style:italic}
+@container(max-width:650px){
+ .mf-memory{min-height:0;padding:46px clamp(23px,7cqw,43px);text-align:center;gap:25px}
+ .mf-memory--has-photo{grid-template-columns:1fr}
+ .mf-memory--decor .mf-memory-photo{order:0}
+ .mf-memory-photo{max-width:500px;transform:rotate(-1deg)}
+ .mf-letter,.mf-letter--elves{min-height:0;padding-top:clamp(190px,57cqw,330px);padding-bottom:38px;justify-items:center;background:linear-gradient(0deg,#172619 3%,#1d21166b 45%,transparent 73%),url("/assets/mys-fetes-atelier.webp?v=20261204-lettres") 37% top/auto clamp(330px,90cqw,490px) no-repeat,#1b281d}
+ .mf-letter--elves{background-position:center top,70% top}
+ .mf-mail{padding:27px 22px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .mf-story-card.mf-opening .mf-seal{animation:mf-seal-open .58s cubic-bezier(.15,.55,.3,1)}
+ @keyframes mf-seal-open{0%,100%{transform:none}38%{transform:rotate(-14deg) scale(1.14);filter:drop-shadow(0 0 28px #f4c678bc)}}
+}

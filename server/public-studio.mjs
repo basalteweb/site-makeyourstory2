@@ -4,7 +4,7 @@ import { templates } from './selfserve-catalogue.mjs';
 const base='https://makeyourstory.fr';
 const links={models:'/faire-parts.html',prices:'/tarifs.html',guide:'/comment-ca-marche.html',faq:'/faq.html',studio:'/creer/'};
 const models=[
-  {slug:'joyeuses-fetes',event:'voeux',tag:'Carte de vœux · Hiver',desc:'Sous les sapins givrés, la lumière se fait douce. Vos mots et votre photo en font une carte que l’on garde.',kind:'winter',image:'/assets/mys-fetes-decor.webp?v=20261204-hiver'},
+  {slug:'joyeuses-fetes',event:'voeux',tag:'Carte de vœux · Hiver',desc:'Votre famille, votre sapin, vos mots. Faites défiler vos souvenirs sous les lumières de Noël, avec, si vous le souhaitez, une lettre du pôle Nord.',kind:'winter',image:'/assets/mys-fetes-decor.webp?v=20261204-hiver'},
   {slug:'eternite',event:'mariage',tag:'Faire-part · Mariage',desc:'Une invitation à dérouler. Vos prénoms, vos photos, le programme et le lieu de votre journée prennent vie en plusieurs chapitres.',kind:'wedding',image:'/images/demo-mariage-hero.webp'}
 ];
 const data={
@@ -72,10 +72,11 @@ function faq(months) {
   const questions=[
     ['Puis-je essayer avant de payer ?','Oui. Choisissez votre modèle, modifiez les textes, ajoutez vos photos et regardez la création complète. Le paiement sert à publier la version que vous avez validée.'],
     ['Faut-il créer un compte ?', 'Pas de mot de passe à créer. Avant de payer, indiquez votre adresse e-mail et ouvrez le lien de connexion reçu pour retrouver votre brouillon. Vos invités n’ont pas besoin de compte.'],
-    ['Quelles photos puis-je ajouter ?', 'Les photos JPG, PNG ou WebP sont acceptées jusqu’à 5 Mo chacune. Le modèle mariage propose un espace pour votre portrait à deux et un autre pour le lieu. Une photo est facultative.'],
+    ['Quelles photos puis-je ajouter ?', 'Les photos JPG, PNG ou WebP sont acceptées jusqu’à 5 Mo chacune. Le modèle mariage propose un espace pour votre portrait à deux et un autre pour le lieu. Pour les fêtes, deux emplacements sont prévus : la famille et les décorations. Les photos sont facultatives.'],
     ['Comment partager le résultat ?', 'Une fois le paiement confirmé, ouvrez, copiez ou partagez le lien. Le QR code s’affiche au même endroit et peut être téléchargé. Toute personne à qui vous transmettez le lien peut le consulter.'],
     ['Combien de temps mon lien fonctionne-t-il ?', `La durée actuellement proposée est de ${months} mois après publication. Vérifiez la durée exacte rappelée sur votre aperçu avant de payer.`],
     ['Puis-je changer ma création après le paiement ?', 'La version publiée est celle que vous validez avant de payer. Vérifiez les prénoms, le lieu et la date dans l’aperçu. Vous pouvez retirer la création de la publication depuis votre espace.'],
+    ['Le courrier du pôle Nord est-il obligatoire ?', 'Non. La lettre du Père Noël et le mot des lutins sont facultatifs. Vous pouvez faire une carte sobre pour adultes avec vos mots et vos souvenirs.'],
     ['Vendez-vous une version papier ?', 'Non. Les créations actuellement proposées sont numériques et se partagent par lien ou QR code. Aucune impression n’est incluse.'],
     ['Le RSVP est-il compris ?', 'Non. Les modèles proposés permettent de partager votre invitation ou votre carte. Le suivi des réponses des invités n’est pas inclus dans cette version.']
   ];

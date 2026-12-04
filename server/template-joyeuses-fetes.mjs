@@ -20,9 +20,22 @@ function safePhoto(value) {
   const path = String(value || '');
   return /^\/(?!\/)[a-zA-Z0-9_/.~%+-]+(?:\?[a-zA-Z0-9_/.~%+=&-]+)?$/.test(path) ? path : '';
 }
+const letter=(kind,title,sender,body)=>body? `<section class="mf-letter mf-letter--${kind}" aria-label="${e(title)}">
+  <div class="mf-mail"><p class="mf-kicker">Courrier du pôle Nord</p><h2>${e(title)}</h2>
+  <div class="mf-envelope-seal" aria-hidden="true">${kind==='santa'?'✷':'✧'}</div>
+  <p class="mf-letter-copy">${e(body)}</p><p class="mf-letter-signature">${e(sender)}</p></div></section>`:'';
+const memory=(kind,title,desc,photo,alt,number)=>desc||photo?`<section class="mf-memory mf-memory--${kind}${photo?' mf-memory--has-photo':''}" aria-label="${e(title)}">
+  ${photo?`<figure class="mf-memory-photo"><img src="${e(photo)}" alt="${e(alt)}" data-mys-label="${e(alt)}" loading="lazy" decoding="async"></figure>`:''}
+  <div class="mf-memory-copy"><p class="mf-kicker">${e(number)}</p><h2>${e(title)}</h2>
+  ${desc?`<p class="mf-memory-text">${e(desc)}</p>`:''}</div></section>`:'';
+
 /** Shared festive design for preview and publication. Input is plain text; photo, if present, must be a same-origin path. */
 export function renderFetes(contents = {}) {
   const photo = safePhoto(contents.photoUrl);
+  const decor=safePhoto(contents.venuePhotoUrl);
+  const family=Boolean(photo||contents.familyStory);
+  const decoration=Boolean(decor||contents.decorStory);
+  const firstChapter=family||decoration||contents.elvesNote||contents.santaNote;
   const title = contents.title || fetesDefaults.title;
   const message = contents.message || fetesDefaults.message;
   const signature = contents.signature || fetesDefaults.signature;
@@ -30,7 +43,7 @@ export function renderFetes(contents = {}) {
   const date = isoDate && Number.isFinite(isoDate.valueOf())
     ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' }).format(isoDate)
     : contents.date;
-  return `<article class="mf-card${photo ? ' mf-with-photo' : ''}" aria-label="Carte de fêtes">
+  return `<article class="mf-card${firstChapter ? ' mf-story-card' : ''}" aria-label="Carte de fêtes">
     <div class="mf-hero">
       <div class="mf-frame" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       <div class="mf-nightlights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
@@ -38,9 +51,16 @@ export function renderFetes(contents = {}) {
       <h1 class="mf-title" data-mys-label="Titre principal">${e(title)}</h1><span class="mf-rule" aria-hidden="true">✦</span>
       <p class="mf-message" data-mys-label="Message de fêtes">${e(message)}</p>
       ${date || contents.location ? `<div class="mf-practical">${date ? `<p data-mys-label="Date">${e(date)}</p>` : ''}${contents.location ? `<p data-mys-label="Lieu">${e(contents.location)}</p>` : ''}</div>` : ''}
-      <p class="mf-signature" data-mys-label="Signature">${e(signature)}</p></div>
-      ${photo ? `<figure class="mf-photo"><img src="${e(photo)}" alt="${e(contents.photoAlt || 'Photo de la carte de fêtes')}" data-mys-label="Photographie"></figure>` : ''}
+      <p class="mf-signature" data-mys-label="Signature">${e(signature)}</p>
+      ${firstChapter?`<a class="mf-open" href="#noel-en-famille" data-mys-fetes-open>Ouvrir notre Noël <span aria-hidden="true">↓</span></a>`:''}</div>
     </div>
+    ${firstChapter?`<div id="noel-en-famille" class="mf-chapters" tabindex="-1">
+      ${memory('family',contents.familyHeading||'Ceux qui comptent',contents.familyStory,photo,contents.photoAlt||'Photo de vos proches','Nos souvenirs')}
+      ${memory('decor','La maison s’illumine',contents.decorStory,decor,'Photo des décorations de Noël','Les lumières de Noël')}
+      ${letter('elves','Le mot des lutins farceurs','Les lutins de l’atelier',contents.elvesNote)}
+      ${letter('santa','Une lettre du Père Noël','Le Père Noël',contents.santaNote)}
+      <div class="mf-ending"><span aria-hidden="true">✦</span><p>Que la magie reste un peu plus longtemps.</p></div>
+    </div>`:''}
     <footer class="mf-footer"><span aria-hidden="true">✧</span> MakeYourStory <span aria-hidden="true">✧</span></footer>
   </article>`;
 }

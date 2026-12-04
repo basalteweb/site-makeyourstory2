@@ -116,3 +116,35 @@ if(waiting){
   }
   setTimeout(checkPayment,1400);
 }
+
+const examples={
+  elvesNote:'On devait simplement accrocher une étoile. On a fini avec des paillettes jusque dans les bottes ! Si vous en trouvez près du sapin, promis : on ne vous dira pas comment elles sont arrivées là.',
+  santaNote:'Ce soir, dans mon atelier, j’ai pris un moment pour vous écrire. J’espère que vous trouverez sous les lumières du sapin le plus beau cadeau de tous : du temps pour rire, rêver et être ensemble. Je pense bien à vous.'
+};
+for(const button of document.querySelectorAll('[data-mys-letter-example]')){
+  button.hidden=false;
+  button.addEventListener('click',()=>{
+    const field=button.form?.elements[button.dataset.mysLetterExample];
+    if(!field)return;
+    if(!field.value.trim()){
+      field.value=examples[button.dataset.mysLetterExample];
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    field.focus();
+  });
+}
+document.addEventListener('click',event=>{
+  const opener=event.target.closest?.('[data-mys-fetes-open]');
+  if(!opener||event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const card=opener.closest('.mf-story-card');
+  const chapters=card?.querySelector('.mf-chapters');
+  if(!chapters)return;
+  event.preventDefault();
+  if(card.classList.contains('mf-opening'))return;
+  card.classList.add('mf-opening');
+  setTimeout(()=>{
+    chapters.focus({preventScroll:true});
+    chapters.scrollIntoView({behavior:'smooth'});
+    card.classList.remove('mf-opening');
+  },240);
+});

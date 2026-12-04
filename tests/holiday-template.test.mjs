@@ -19,3 +19,16 @@ test('custom fields are escaped and optional details stay optional', () => {
   for (const photoUrl of ['//example.com/x','https://example.com/x','javascript:alert(1)','/x" onerror="alert(1)']) assert.doesNotMatch(renderFetes({photoUrl}), /<img/);
   assert.doesNotThrow(() => renderFetes({date:'2026-88-99'}));
 });
+
+test('family keepsakes and both letters are independent and optional', () => {
+  const grownups=renderFetes({title:'Entre amis',familyStory:'Nos retrouvailles',photoUrl:'/images/demo.webp',venuePhotoUrl:'/images/decor.webp'});
+  assert.match(grownups,/Ouvrir notre Noël/);
+  assert.match(grownups,/Ceux qui comptent/);
+  assert.match(grownups,/La maison s’illumine/);
+  assert.doesNotMatch(grownups,/Père Noël|lutins farceurs/);
+  const optional=renderFetes({elvesNote:'Surprise & souvenirs',santaNote:'<script>Joyeux Noël</script>'});
+  assert.match(optional,/Surprise &amp; souvenirs/);
+  assert.match(optional,/&lt;script&gt;Joyeux Noël&lt;\/script&gt;/);
+  assert.doesNotMatch(optional,/<script>|Notre Noël en famille/);
+  assert.doesNotMatch(renderFetes(),/Ouvrir notre Noël|Courrier du pôle Nord/);
+});

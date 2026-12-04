@@ -29,12 +29,16 @@ export const draftReturnName = (config) => config.live ? '__Host-mys_draft_retur
 const cookieOptions = (config) => ({ httpOnly:true, secure:config.live, sameSite:'lax', path:'/' });
 const pathTo = (id) => `/creer/brouillons/${id}`;
 const publicTo = (key) => `/i/${key}`;
+const photoTwoName = template => template==='joyeuses-fetes'?'decor.webp':'lieu.webp';
 export const monthsFor = async (tx) => integer((await one(tx,"select value from settings where key='publication_months'"))?.value || '12',1,60);
 const fields = (data, template) => ({
   title:value(data.title,76,true), message:value(data.message,650), signature:value(data.signature,72),
   date:dateValue(data.date), location:value(data.location,110),
   ...(template==='eternite' ? {
     story:value(data.story,1600), program:value(data.program,1400), address:value(data.address,220), details:value(data.details,1200)
+  } : template==='joyeuses-fetes'?{
+    familyHeading:value(data.familyHeading,64), familyStory:value(data.familyStory,600), decorStory:value(data.decorStory,550),
+    elvesNote:value(data.elvesNote,700), santaNote:value(data.santaNote,850)
   } : {})
 });
 export function pruneSelfserveDrafts(db) {
@@ -86,6 +90,13 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     }
     return draft;
   }
+  const festiveLetters=(c)=>'<details class="mys-studio-sections"><summary>Courrier du pôle Nord (facultatif)</summary>'
+    +'<p>Pour les enfants, par exemple. Une lettre vide n’apparaîtra pas. Personnalisez uniquement ce que vous souhaitez partager avec les personnes qui recevront le lien.</p>'
+    +area('Le mot des lutins farceurs','elvesNote',c.elvesNote,'maxlength="700" spellcheck="true" rows="4"')
+    +'<button type="button" class="button button--ghost" data-mys-letter-example="elvesNote" hidden>Essayer un mot des lutins</button>'
+    +area('La lettre du Père Noël','santaNote',c.santaNote,'maxlength="850" spellcheck="true" rows="5"')
+    +'<button type="button" class="button button--ghost" data-mys-letter-example="santaNote" hidden>Essayer une lettre du Père Noël</button>'
+    +'</details>';
   const route='/creer/brouillons/:id';
   const stamped=(draft, months)=>mac(config.secret,`selfserve:${draft.id}:${draft.template}:${draft.revision}:${productOf(draft.template).amount}:${months}:${config.termsVersion}`);
   const info=(d)=>productOf(d.template);
@@ -174,10 +185,17 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +field('Signature (facultative)','signature',c.signature,'text','maxlength="72"')
       +field('Date (facultative)','date',c.date,'date')
       +field('Lieu (facultatif)','location',c.location,'text','maxlength="110"')
-      +`<label class="px-field"><span>${t.category==='mariage'?'Vous deux ❤️':'Une photo de votre choix'} (facultative)</span><small>${t.category==='mariage'?'Préférez un portrait de vous deux avec les visages près du centre.': 'Une photo bien éclairée, avec le sujet près du centre.'} 5 Mo maximum.</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>`
+      +`<label class="px-field"><span>${t.category==='mariage'?'Vous deux ❤️':'Votre photo de famille ou de vos proches'} (facultative)</span><small>${t.category==='mariage'?'Préférez un portrait de vous deux avec les visages près du centre.': 'Une photo que vous aimez : autour du sapin, à table, ou un souvenir de l’année. Choisissez une image que vous avez le droit de partager.'} 5 Mo maximum.</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>`
       +(d.has_photo?check('Retirer la photo actuelle','retirer_photo'):'')
       +(t.category==='mariage'?'<label class="px-field"><span>Le lieu de la cérémonie (facultatif)</span><small>Église, mairie ou domaine : une photo horizontale avec le lieu bien visible. 5 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp"></label>'
-        +(d.has_venue_photo?check('Retirer la photo du lieu','retirer_venue_photo'):''):'')
+        +(d.has_venue_photo?check('Retirer la photo du lieu','retirer_venue_photo'):''):
+        '<details class="mys-studio-sections" open><summary>Votre Noël en deux souvenirs (facultatif)</summary>'
+         +field('Titre du premier chapitre (facultatif)','familyHeading',c.familyHeading,'text','maxlength="64" placeholder="Ceux qui comptent"')
+        +area('Un souvenir avec vos proches','familyStory',c.familyStory,'maxlength="600" spellcheck="true" rows="4" placeholder="Le petit moment qu’on n’a pas envie d’oublier…"')
+        +'<label class="px-field"><span>Votre décor de Noël (facultatif)</span><small>Sapin, table, lumières de la maison ou une décoration qui a une histoire. 5 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp"></label>'
+        +(d.has_venue_photo?check('Retirer la photo des décorations','retirer_venue_photo'):'')
+        +area('Un mot sur votre décor','decorStory',c.decorStory,'maxlength="550" spellcheck="true" rows="4" placeholder="La tradition derrière cette photo, si vous le souhaitez… "')
+        +'</details>'+festiveLetters(c))
       +(t.category==='mariage'?'<details class="mys-studio-sections" open><summary>Chapitres de votre invitation (facultatifs)</summary>'
         +'<p>Ajoutez les chapitres utiles à vos invités. Les rubriques laissées vides n’apparaîtront pas.</p>'
         +area('Notre histoire','story',c.story,'maxlength="1600" spellcheck="true" rows="5"')
@@ -194,7 +212,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       ${locked&&!paymentWaiting?post(`${path}/annuler`,submit('Annuler cette tentative',true)):''}`);
     const draftPhoto=d.has_photo?`${path}/photo.webp`:null;
     const side=locked?'':`<aside class="mys-studio-side" aria-label="Aperçu de votre création"><h2>Aperçu privé</h2><p>Le filigrane disparaît à la publication.</p>
-      <div class="mys-studio-side__preview" data-mys-studio-preview>${await renderPreview(d.template,c,draftPhoto,true,d.has_venue_photo?`${path}/lieu.webp`:null)}</div></aside>`;
+      <div class="mys-studio-side__preview" data-mys-studio-preview>${await renderPreview(d.template,c,draftPhoto,true,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null)}</div></aside>`;
     showPrivate(res,`Votre création · ${t.name}`,`<div class="mys-creation-stage">${editPanel}${side}</div>`,req.user,d.template);
   });
   router.post(`${route}/enregistrer`,async(req,_res,next)=>{
@@ -209,7 +227,6 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       assert(!d.paid_at&&d.payment_status!=='pending',409,'Terminez ou annulez le paiement avant de modifier cette version.');
       assert(d.revision===revision,409,'Ce brouillon a changé. Rechargez la page pour continuer.');
       const contents=fields(req.body,d.template);
-      assert(!venuePhoto || d.template==='eternite',400,'Cet emplacement est réservé au modèle mariage.');
       const removePhoto=checked(req.body.retirer_photo), removeVenue=checked(req.body.retirer_venue_photo);
       await tx.query(`update selfserve_drafts set contents=$2,revision=revision+1,updated_at=now(),
         photo=case when $3::bytea is not null then $3::bytea when $4 then null else photo end,
@@ -218,14 +235,14 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       return {id:d.id,revision:d.revision+1,template:d.template,contents,
         hasPhoto:!!photo||(d.has_photo&&!removePhoto),hasVenuePhoto:!!venuePhoto||(d.has_venue_photo&&!removeVenue)};
     });
-    if(req.get('x-studio')==='1') return res.json({revision:saved.revision,html:await renderPreview(saved.template,saved.contents,saved.hasPhoto?`${pathTo(saved.id)}/photo.webp`:null,true,saved.hasVenuePhoto?`${pathTo(saved.id)}/lieu.webp`:null)});
+    if(req.get('x-studio')==='1') return res.json({revision:saved.revision,html:await renderPreview(saved.template,saved.contents,saved.hasPhoto?`${pathTo(saved.id)}/photo.webp`:null,true,saved.hasVenuePhoto?`${pathTo(saved.id)}/${photoTwoName(saved.template)}`:null)});
     res.redirect(303,`${pathTo(saved.id)}/apercu`);
   });
   router.get(`${route}/apercu`,async(req,res)=>{
     const d=await claim(req,await owned(db,req,req.params.id));
     const t=info(d), path=pathTo(d.id), p=await getPurchase(d);
     const c=d.paid_at&&p ? p.snapshot : d.contents;
-    const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/lieu.webp`:null);
+    const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null);
     let proceed='';
     if(!d.paid_at&&c.title) {
       if(d.owner_id&&config.publicCheckout&&config.selfserveEnabled) {
@@ -340,20 +357,22 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const row=await one(db,'select photo from selfserve_purchases where public_key=$1',[p.public_key]);
     sendPhoto(res,row?.photo);
   });
-  router.get(`${route}/lieu.webp`,async(req,res)=>{
+  router.get([`${route}/lieu.webp`,`${route}/decor.webp`],async(req,res)=>{
     const d=await owned(db,req,req.params.id);
+    assert(req.path.endsWith('/'+photoTwoName(d.template)),404,'Photo indisponible.');
     const row=await one(db,'select venue_photo from selfserve_drafts where id=$1',[d.id]);
     sendPhoto(res,row?.venue_photo);
   });
-  router.get('/i/:key/lieu.webp',async(req,res)=>{
+  router.get(['/i/:key/lieu.webp','/i/:key/decor.webp'],async(req,res)=>{
     const p=await livePurchase(req.params.key);
+    assert(req.path.endsWith('/'+photoTwoName(p.template)),404,'Photo indisponible.');
     const row=await one(db,'select venue_photo from selfserve_purchases where public_key=$1',[p.public_key]);
     sendPhoto(res,row?.venue_photo);
   });
   router.get('/i/:key',async(req,res)=>{
     const p=await livePurchase(req.params.key);
     privatePage(res);
-    const contents={...p.snapshot,photoUrl:p.has_photo?`${publicTo(p.public_key)}/photo.webp`:null,venuePhotoUrl:p.has_venue_photo?`${publicTo(p.public_key)}/lieu.webp`:null};
-    res.set('Referrer-Policy','no-referrer').type('html').send(shell('Votre faire-part',await renderDesign(p.template,contents),p.template,{immersive:true,wide:true}));
+    const contents={...p.snapshot,photoUrl:p.has_photo?`${publicTo(p.public_key)}/photo.webp`:null,venuePhotoUrl:p.has_venue_photo?`${publicTo(p.public_key)}/${photoTwoName(p.template)}`:null};
+    res.set('Referrer-Policy','no-referrer').type('html').send(shell(p.template==='joyeuses-fetes'?'Vos vœux de Noël':'Votre faire-part',await renderDesign(p.template,contents),p.template,{immersive:true,wide:true}));
   });
 }
