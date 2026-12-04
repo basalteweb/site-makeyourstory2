@@ -68,7 +68,7 @@ export function storyTurnInput(raw,state,media={}){
   }):[];
   const current=Object.fromEntries(Object.keys(caps).filter(key=>typeof state?.[key]==='string').map(key=>[key,clean(state[key],caps[key])]));
   const eligible=step==='finale'&&Array.isArray(raw.eligible)?finaleFields.filter(key=>raw.eligible.includes(key)):[];
-  const visuals={photo:Boolean(media.photo),secondChapter:Boolean(media.secondPhoto||current.decorStory),letter:Boolean(current.elvesNote||current.santaNote)};
+  const visuals={secondPhoto:Boolean(media.secondPhoto),photo:Boolean(media.photo),secondChapter:Boolean(media.secondPhoto||current.decorStory),letter:Boolean(current.elvesNote||current.santaNote)};
   return {step,message,history,current,eligible,visuals};
 }
 
@@ -103,7 +103,8 @@ const instructions=`Tu écris directement le texte d’une carte que quelqu’un
 const guideInstructions = `
 Le champ reply s’adresse à la personne qui crée la carte. Pose une seule question courte, facile à lire sur téléphone. Utilise le vouvoiement.
 À l’étape family ou decor, si la réponse reste vague et qu’un détail changerait vraiment le texte, garde la même étape dans next, laisse tous les champs null et demande ce détail. Si une précision a déjà été demandée, avance avec ce que tu as.
-Quand tu passes à family, invite la personne à préciser un souhait ou un clin d’œil pour ses destinataires. Quand tu passes à decor, propose un second détail facultatif à partir de ses mots. Ne redemande jamais une information déjà donnée. Ne suppose ni retrouvailles, ni repas commun, ni présence d’enfants. Si le client souhaite déléguer, rédige directement.`;
+Quand tu passes à family, invite la personne à préciser un souhait ou un clin d’œil pour ses destinataires. Quand tu passes à decor, propose un second détail facultatif à partir de ses mots. Ne redemande jamais une information déjà donnée. Ne suppose ni retrouvailles, ni repas commun, ni présence d’enfants. Si le client souhaite déléguer, rédige directement.
+Quand le client vient de raconter une scène ou de nommer une personne ou un objet qui compterait sur la carte, photoQuestion peut proposer une photo illustrant précisément ce détail, en une question facultative. Par exemple : « Si vous l’avez sous la main, avez-vous une photo de cette étoile que Mamie garde pour le sapin ? » Laisse photoQuestion null pour un simple souhait, une hésitation ou une étape déjà illustrée. Ne dis jamais que tu as vu ou reçu une image. Dans reply, pose la prochaine question sur le récit ; le studio gère le moment de la photo.`;
 function guideQuestion(reply) {
   if (typeof reply !== 'string') return '';
   const question = reply.trim();
@@ -117,6 +118,10 @@ async function openaiTurn(data,{env,fetchImpl}){
     reply:{type:'string'},next:{type:'string',enum:(finalizing?['review']:[data.step,flow[Math.min(flow.indexOf(data.step)+1,flow.length-1)]]).filter((v,i,a)=>a.indexOf(v)===i)},
     patch:{type:'object',additionalProperties:false,required:allowed,properties:Object.fromEntries(allowed.map(k=>[k,{type:['string','null']}]))}
   }};
+  if(['opening','family','decor'].includes(data.step)){
+    schema.required.push('photoQuestion');
+    schema.properties.photoQuestion={type:['string','null']};
+  }
   if(finalizing){
     schema.required.push('direction');
     schema.properties.direction={type:'object',additionalProperties:false,required:artFields,
@@ -216,5 +221,12 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
   if(firstWish&&!patch.message)patch.message=firstWish;
   const intro=Object.keys(patch).length ? {opening:'Votre message est prêt.',family:'Votre touche personnelle est ajoutée.',decor:'Ce deuxième détail est ajouté.',letters:'Votre courrier est prêt.',review:'Votre modification est prête.'}[data.step] : '';
   const followUp=question && proposed?.next===next && ['family','decor'].includes(next) ? question : storySteps[next].question;
-  return {mode,reply:next==='review'?'Votre carte est prête.':`${intro?intro+' ':''}${followUp}`,patch,next};
+  const second=!!patch.decorStory&&!patch.familyStory;
+  const slot=second?'venue_photo':'photo';
+  const occupied=second?data.visuals.secondPhoto:data.visuals.photo;
+  const illustration=guideQuestion(proposed?.photoQuestion);
+  const photoOffer=!occupied && (patch.familyStory||patch.decorStory) && illustration
+    ? {slot,question:illustration} : null;
+  const reply=next==='review'?'Votre carte est prête.':question && followUp===question ? followUp : `${intro?intro+' ':''}${followUp}`;
+  return {mode,reply,patch,next,...(photoOffer?{photoOffer}:{})};
 }
