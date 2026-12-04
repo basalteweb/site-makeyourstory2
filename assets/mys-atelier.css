@@ -68,3 +68,45 @@
   outline:2px solid #ffdfaa;
   outline-offset:2px;
 }
+
+/* Each jacket is taken from the actual interactive specimen. */
+.edition-gallery a,.atelier-collection .edition-tile {min-width:0}
+.edition-gallery img,.sv-model-art.edition-catalogue-cover {
+  aspect-ratio:4/5;
+  background:#e9dfd0;
+  background-image:radial-gradient(ellipse at 50% 40%,#faf6ee,#e6dac9);
+}
+.edition-gallery img,.sv-model-art.edition-catalogue-cover img {
+  box-sizing:border-box;
+  object-fit:contain;
+  padding:clamp(.65rem,2vw,1.6rem);
+  border-radius:2px;
+}
+.sv-model-art.edition-catalogue-cover::after,.atelier-tile.edition-tile::before {content:none}
+.atelier-collection:has(.edition-tile) {grid-template-columns:repeat(3,minmax(0,1fr))}
+.atelier-collection .edition-tile {
+  display:block;
+  min-height:0;
+  overflow:visible;
+  background:transparent;
+  color:inherit;
+  border-radius:0;
+}
+.atelier-tile.edition-tile img {
+  display:block;
+  position:static;
+  box-sizing:border-box;
+  aspect-ratio:4/5;
+  width:100%;
+  height:auto;
+  object-fit:contain;
+  padding:clamp(.65rem,2vw,1.4rem);
+  border-radius:2px;
+  background:radial-gradient(ellipse at 50% 40%,#faf6ee,#e6dac9);
+}
+.atelier-tile.edition-tile div {padding:.85rem 0 1.1rem}
+.atelier-tile.edition-tile small {font-size:.68rem}
+.atelier-tile.edition-tile strong {margin-top:.22em;font-size:clamp(1.3rem,2.4vw,2.1rem)}
+@media(max-width:740px) {
+  .atelier-collection:has(.edition-tile) {grid-template-columns:repeat(2,minmax(0,1fr));gap:.9rem}
+}

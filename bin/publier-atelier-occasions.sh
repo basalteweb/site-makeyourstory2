@@ -20,11 +20,12 @@ http /healthz >/dev/null
 image="makeyourstory-atelier:${rev:0:8}"
 docker image inspect "$image" >/dev/null
 # Confirm that the tested image serves the same source revision as the checkout.
-for path in server/selfserve.mjs server/occasion-guide.mjs server/occasion-conversation.mjs server/occasion-photo-offer.mjs server/story-dialogue.mjs server/occasion-designs.mjs server/occasion-art.mjs assets/mys-direction.css assets/mys-atelier.css assets/mys-selfserve.js; do
-  actual=$(docker run --rm "$image" sha256sum "$path" | cut -d' ' -f1)
-  expected=$(gitp show "$rev:$path" | sha256sum | cut -d' ' -f1)
-  test "$actual" = "$expected"
-done
+mapfile -t artwork < <(gitp ls-tree -r --name-only "$rev" -- assets | grep -E '^assets/(mys-edition[^/]*|mys-mariage-cafe|mys-noel-estampe)\.(css|webp|woff2)$')
+sources=(server/selfserve.mjs server/selfserve-catalogue.mjs server/public-studio.mjs server/template-joyeuses-fetes.mjs server/occasion-guide.mjs server/occasion-conversation.mjs server/occasion-photo-offer.mjs server/story-dialogue.mjs server/occasion-designs.mjs server/occasion-art.mjs assets/mys-direction.css assets/mys-atelier.css assets/mys-selfserve.js)
+paths=("${sources[@]}" "${artwork[@]}")
+actual=$(docker run --rm "$image" sha256sum "${paths[@]}")
+expected=$(for path in "${paths[@]}"; do hash=$(gitp show "$rev:$path" | sha256sum); printf '%s  %s\n' "${hash%% *}" "$path"; done)
+test "$actual" = "$expected"
 orig=$(docker inspect --format '{{.Image}}' "$(dc ps -q app)")
 tag=$(docker inspect --format '{{.Config.Image}}' "$(dc ps -q app)")
 [[ $tag == makeyourstory-app || $tag == makeyourstory-app:latest ]]
@@ -60,6 +61,10 @@ for slug in eternite joyeuses-fetes premiers-jours confettis billet-doux a-table
   grep -q "/creer/modeles/$slug" <<<"$home"
   model=$(http "/creer/modeles/$slug")
   grep -q 'Personnaliser gratuitement' <<<"$model"
+  grep -q 'class="mys-edition-frame"' <<<"$model"
+  if [[ $slug == joyeuses-fetes ]]; then grep -q 'mf-edition' <<<"$model"; else grep -q 'edition-folio' <<<"$model"; fi
+  http "/assets/mys-edition-mini-$slug.webp" >/dev/null
 done
+for path in "${artwork[@]}"; do http "/$path" >/dev/null; done
 for path in images/hero-couple.webp assets/mys-atelier.css assets/mys-occasions.css assets/mys-direction.css assets/mys-confettis-nuit.webp assets/mys-anniversaire-danse.webp assets/mys-{naissance,amour,table,mariage}-decor.webp assets/mys-naissance-{portrait,detail}.webp; do http "/$path" >/dev/null; done
 echo ATELIER_SIX_OCCASIONS_EN_LIGNE

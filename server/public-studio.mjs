@@ -1,13 +1,13 @@
 import { escapeHtml as e, euro } from './ui.mjs';
 import {occasions} from './occasion-designs.mjs';
-import { templates } from './selfserve-catalogue.mjs';
+import { collectionCover, templates } from './selfserve-catalogue.mjs';
 
 const base='https://makeyourstory.fr';
 const links={models:'/faire-parts.html',prices:'/tarifs.html',guide:'/comment-ca-marche.html',faq:'/faq.html',studio:'/creer/'};
 const models=[
-  ...Object.entries(occasions).map(([slug,t])=>({slug,event:t.category,tag:t.label,desc:t.sample.message,kind:t.category,image:t.image})),
-  {slug:'joyeuses-fetes',event:'voeux',tag:'Carte de vœux · Hiver',desc:'Votre famille, votre sapin, vos mots. Faites défiler vos souvenirs sous les lumières de Noël, avec, si vous le souhaitez, une lettre du pôle Nord.',kind:'winter',image:'/assets/mys-fetes-decor.webp?v=20261204-hiver'},
-  {slug:'eternite',event:'mariage',tag:'Faire-part · Mariage',desc:'Vos invités découvrent votre histoire à deux, puis le lieu et les rendez-vous de la journée.',kind:'wedding',image:'/assets/mys-mariage-decor.webp'}
+  ...Object.entries(occasions).map(([slug,t])=>({slug,event:t.category,tag:t.label,desc:t.sample.message,kind:t.category})),
+  {slug:'joyeuses-fetes',event:'voeux',tag:'Carte de vœux · Hiver',desc:'Votre famille, votre sapin, vos mots. Faites défiler vos souvenirs sous les lumières de Noël, avec, si vous le souhaitez, une lettre du pôle Nord.',kind:'winter'},
+  {slug:'eternite',event:'mariage',tag:'Faire-part · Mariage',desc:'Vos invités découvrent votre histoire à deux, puis le lieu et les rendez-vous de la journée.',kind:'wedding'}
 ];
 const data={
   'index.html':{title:'Des moments qui méritent mieux qu’un message',description:'Créez une invitation, un faire-part ou une déclaration avec vos mots et vos photos. Voyez votre création avant de payer et partagez-la par lien ou QR code.'},
@@ -49,7 +49,7 @@ function cards({priceOnly=false}={}) {
   return `<div class="sv-models">${models.map(m=>{
     const t=templates[m.slug], demo='/creer/modeles/'+m.slug;
     return `<article class="sv-model sv-model--${m.kind}">
-      ${priceOnly?'':`<a class="sv-model-art" href="${e(demo)}" aria-label="Voir la démonstration : ${e(t.name)}"><img src="${m.image}" alt="" width="780" height="460" loading="lazy"><span aria-hidden="true">✦</span></a>`}
+      ${priceOnly?'':`<a class="sv-model-art edition-catalogue-cover" href="${e(demo)}" aria-label="Découvrir ${e(t.name)}"><img src="${collectionCover(m.slug)}" alt="" loading="lazy"></a>`}
       <div class="sv-model-copy">${eyebrow(m.tag)}<h3>${e(t.name)}</h3><p>${e(m.desc)}</p>
       <p class="sv-price"><strong>${e(euro(t.amount))} TTC</strong> <span>uniquement pour publier</span></p>
       <div class="sv-actions">${action('Choisir '+t.name,links.studio+'?evenement='+m.event)}${action('Voir la démo',demo,'quiet')}</div></div></article>`;
@@ -63,7 +63,7 @@ const home=()=>`<section class="atelier-home sv-wrap"><div><h1>Pour les mots<br>
 <p class="atelier-lead">Une rencontre, une naissance, une fête à préparer. Racontez votre histoire et composez avec le guide IA une carte qui vous ressemble.</p>
 <div class="sv-actions">${action('Choisir mon occasion','#occasions')}</div><p>Aperçu privé gratuit · Paiement à la publication</p></div>
 <figure class="atelier-cover"><img src="/images/hero-couple.webp" alt="Un couple dans l’univers de la collection" fetchpriority="high"><figcaption>À toi, avec mes mots.</figcaption></figure></section>
-<section class="sv-wrap sv-section" id="occasions"><div class="sv-section-head"><h2>Quelle est <em>votre occasion ?</em></h2></div><div class="atelier-gallery">${models.map(m=>`<a href="/creer/modeles/${m.slug}"><img src="${m.image}" alt="" loading="lazy"><small>${e(m.tag)}</small><strong>${e(templates[m.slug].name)}</strong></a>`).join('')}</div></section>`;
+<section class="sv-wrap sv-section" id="occasions"><div class="sv-section-head"><h2>Quelle est <em>votre occasion ?</em></h2></div><div class="atelier-gallery edition-gallery">${models.map(m=>`<a href="/creer/modeles/${m.slug}"><img src="${collectionCover(m.slug)}" alt="" loading="lazy"><small>${e(m.tag)}</small><strong>${e(templates[m.slug].name)}</strong></a>`).join('')}</div></section>`;
 function faq(months) {
   const questions=[
     ['Puis-je essayer avant de payer ?','Oui. Choisissez votre modèle, modifiez les textes, ajoutez vos photos et regardez la création complète. Le paiement sert à publier la version que vous avez validée.'],
@@ -95,7 +95,7 @@ export function renderStudioVitrine(path,{months=12,legalContent=''}={}){
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${e(title)}</title><meta name="description" content="${e(copy.description||copy.title)}"><link rel="canonical" href="${e(canonical)}"><meta name="theme-color" content="#111a16">${path==='404.html'||path==='merci.html'?'<meta name="robots" content="noindex,nofollow">':''}
   <meta property="og:type" content="website"><meta property="og:title" content="${e(title)}"><meta property="og:description" content="${e(copy.description||copy.title)}"><meta property="og:image" content="${base}/assets/mys-fetes-decor.webp?v=20261204-hiver">
-  <link rel="stylesheet" href="/assets/mys-vitrine.css?v=20261204-hiver"><link rel="stylesheet" href="/assets/mys-atelier.css?v=2"></head><body class="sv">
+  <link rel="stylesheet" href="/assets/mys-vitrine.css?v=20261204-hiver"><link rel="stylesheet" href="/assets/mys-atelier.css?v=collection-1"></head><body class="sv">
   <a class="sv-skip" href="#contenu">Aller au contenu</a>
   <header class="sv-top"><div class="sv-wrap sv-header-row"><a href="/" class="sv-brand" aria-label="MakeYourStory, accueil"><span aria-hidden="true">✧</span>MakeYourStory</a>
   <nav aria-label="Navigation principale"><a href="${links.models}">Modèles</a><a href="${links.prices}">Tarifs</a><a href="${links.guide}">Comment ça marche</a><a href="/espace/">Mon espace</a></nav></div></header>

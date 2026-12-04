@@ -1,0 +1,237 @@
+/* Confettis is a printed gig poster. À la même table opens like an illustrated
+   guest book. Customer photographs are framed without cropping their content. */
+.mys-edition:is(.oc-confettis,.oc-a-table) {
+  container: edition-fete / inline-size;
+  --body: "Inter","Helvetica Neue",Arial,sans-serif;
+  --serif: "Cormorant Garamond","Iowan Old Style",Georgia,serif;
+}
+.mys-edition.oc-confettis:not([class*="art-scene-"]) {--art:url('/assets/mys-edition-confettis.webp')}
+.mys-edition.oc-a-table:not([class*="art-scene-"]) {--art:url('/assets/mys-edition-porte.webp')}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-scene {
+  min-height:clamp(29rem,62cqi,43rem);
+  padding:clamp(1.45rem,6.1cqi,4.15rem);
+  overflow-wrap:anywhere;
+}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-scenery {z-index:-1}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-scenery i,
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-scenery::before,
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-scenery::after {display:none}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-heading {width:auto;padding:0}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-heading h1 {
+  margin:0;max-width:none;overflow-wrap:anywhere;text-wrap:balance;
+}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-nav {position:relative;z-index:1;align-self:end}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-nav a:focus-visible {outline:3px solid #fff;box-shadow:0 0 0 6px #161726}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-photo {justify-self:center;max-width:100%;margin:0;box-sizing:border-box}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-photo img {
+  display:block;margin:auto;max-height:clamp(12rem,34cqi,24rem);max-width:100%;width:auto;height:auto;
+  object-fit:contain;box-shadow:none;border:0;border-radius:0;
+}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-photo .mys-photo-caption {
+  display:block;position:static;max-width:29ch;background:none;
+  margin:.45rem auto 0;color:inherit;text-shadow:none;font:500 .84rem/1.35 var(--body);
+}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-story-copy {box-sizing:border-box;border:0}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-stage:has(.birthday-photo) {grid-template-columns:minmax(0,1.3fr) minmax(0,.82fr)}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-scene--rendezvous .birthday-facts {margin-top:1.2rem}
+.mys-edition:is(.oc-confettis,.oc-a-table) .birthday-facts dd {font:500 clamp(1.02rem,2cqi,1.2rem)/1.4 var(--body)}
+
+/* Concert poster. The signature art has its focal point on the right, while
+   the left remains dark enough for long names and translated copy. */
+.mys-edition.oc-confettis {
+  --stage:#141a59;--stage-light:#3439a8;--stage-text:#fff8f4;--ticker:#ffacc4;--ticket-ink:#19152d;
+  --poster:"Barlow Condensed","Arial Narrow","Nimbus Sans Narrow",Impact,"Arial",sans-serif;
+}
+.mys-edition.oc-confettis.art-light-intime {--stage:#341a2b;--stage-light:#814254;--ticker:#ffd1ae}
+.mys-edition.oc-confettis.art-light-velours {--stage:#25163f;--stage-light:#593783;--ticker:#e3c2ff}
+.mys-edition.oc-confettis.art-light-eclat {--stage:#232c5c;--stage-light:#4958a9;--ticker:#f8df98}
+.mys-edition.oc-confettis .birthday-scene {
+  --album-reader:var(--stage-text);
+  color:var(--stage-text);
+  background:linear-gradient(90deg,rgba(8,10,43,.9),rgba(8,10,43,.6) 52%,rgba(8,10,43,.16)),var(--art) 73% center / cover no-repeat,var(--stage);
+}
+.mys-edition.oc-confettis .birthday-scene--cover {
+  min-height:clamp(31rem,64cqi,44rem);
+  background:linear-gradient(90deg,rgba(6,7,48,.85),rgba(6,7,48,.61) 30%,rgba(6,7,48,.08) 73%),var(--art) 66% center / cover no-repeat,var(--stage);
+  border-top:clamp(.27rem,.6cqi,.45rem) solid var(--ticker);
+}
+.mys-edition.oc-confettis .birthday-heading {position:relative;max-width:min(65%,38rem)}
+.mys-edition.oc-confettis .birthday-stage:has(.birthday-photo) .birthday-heading {max-width:none}
+.mys-edition.oc-confettis .birthday-label {
+  display:block;width:fit-content;margin:0 0 clamp(1.4rem,3cqi,2.4rem);padding:.43rem .63rem;
+  color:var(--ticket-ink);background:var(--ticker);font:800 .77rem/1.1 var(--body);letter-spacing:.11em;text-transform:uppercase;
+}
+.mys-edition.oc-confettis .birthday-label::before {content:none}
+.mys-edition.oc-confettis .birthday-heading h1 {
+  color:var(--stage-text);font:900 clamp(3.35rem,9.3cqi,7.6rem)/.87 var(--poster);
+  text-transform:uppercase;letter-spacing:-.045em;text-shadow:0 2px 6px #14133455;
+}
+.mys-edition.oc-confettis .birthday-photo {
+  background:#e9e9f2;color:#272239;padding:.42rem .42rem .58rem;
+  border:.17rem solid #fefeff;box-shadow:.55rem .55rem 0 var(--ticker),0 1.1rem 2rem #100d3355;
+  transform:rotate(2deg);
+}
+.mys-edition.oc-confettis .birthday-scene--story {
+  background:linear-gradient(98deg,var(--stage) 58%,transparent 58.2%),var(--art) right center / cover no-repeat,var(--stage);
+}
+.mys-edition.oc-confettis .birthday-story-copy {
+  max-width:min(70%,38rem);width:auto;padding:0;color:var(--stage-text);background:none;
+}
+.mys-edition.oc-confettis .birthday-stage:has(.birthday-photo) .birthday-story-copy {max-width:100%}
+.mys-edition.oc-confettis .birthday-phrase {
+  color:var(--stage-text);margin:0 0 .45em;font:850 clamp(2.4rem,6.7cqi,5.15rem)/.98 var(--poster);letter-spacing:-.035em;
+}
+.mys-edition.oc-confettis .birthday-story-copy p {color:var(--stage-text);font:500 clamp(1.06rem,2.1cqi,1.35rem)/1.52 var(--body);max-width:49ch}
+.mys-edition.oc-confettis .birthday-scene--memory,.mys-edition.oc-confettis .birthday-scene--recollection {
+  background:linear-gradient(110deg,var(--stage-light),var(--stage) 75%);border-top:.33rem solid var(--ticker);
+}
+.mys-edition.oc-confettis :is(.birthday-scene--memory,.birthday-scene--recollection) .birthday-scenery {
+  inset:10% 0 10% 75%;background:var(--art) 78% center / cover no-repeat;
+  border-block:.28rem solid var(--ticker);transform:skewY(-7deg);
+}
+.mys-edition.oc-confettis .birthday-scene--recollection .birthday-scenery {inset:10% 80% 10% 0;transform:skewY(7deg)}
+.mys-edition.oc-confettis .birthday-scene--recollection .birthday-story-copy {justify-self:end}
+.mys-edition.oc-confettis .birthday-scene--closing .birthday-story-copy {
+  max-width:37rem;width:100%;padding:clamp(1.3rem,4cqi,2.7rem);background:var(--stage);border-block:2px solid var(--ticker);
+}
+.mys-edition.oc-confettis .birthday-scene--closing .birthday-phrase {font:800 clamp(1.8rem,4.3cqi,3rem)/1 var(--poster)}
+.mys-edition.oc-confettis .birthday-scene--closing .birthday-story-copy p:not(.birthday-signature) {font:600 clamp(1.3rem,3.2cqi,2rem)/1.35 var(--body)}
+.mys-edition.oc-confettis .birthday-story-copy .birthday-signature {color:var(--ticker);font:italic 1.45rem/1.3 var(--serif)}
+.mys-edition.oc-confettis .birthday-ticket {
+  position:relative;justify-self:start;max-width:42rem;background:#fff0d9;color:var(--ticket-ink);
+  border:0;border-left:clamp(.55rem,1.5cqi,1.1rem) solid var(--ticker);box-shadow:.5rem .5rem 0 var(--stage);
+}
+.mys-edition.oc-confettis .birthday-ticket h2 {color:var(--ticket-ink);font:900 clamp(2.6rem,6.5cqi,4.7rem)/.92 var(--poster);text-transform:uppercase}
+.mys-edition.oc-confettis .birthday-facts {border-top:2px dashed #846f79}
+.mys-edition.oc-confettis .birthday-facts dt,.mys-edition.oc-confettis .birthday-facts dd {color:var(--ticket-ink)}
+.mys-edition.oc-confettis .birthday-nav a {padding:.52rem .9rem;border:1px solid var(--ticker);border-radius:0;font:700 .94rem/1.25 var(--body)}
+.mys-edition.oc-confettis .birthday-nav .birthday-forward {color:var(--ticket-ink);background:var(--ticker)}
+.mys-edition.oc-confettis .birthday-nav .birthday-back {background:var(--stage);color:var(--stage-text)}
+
+/* An illustrated front door, letterpress on cream paper and oxblood ink.
+   The arched frontispiece is printed alongside the title rather than under it. */
+.mys-edition.oc-a-table {
+  --serif:"Instrument Serif","Cormorant Garamond","Iowan Old Style",Georgia,serif;
+  --sheet:#fcf1d8;--type:#26372d;--oxide:#923c2b;--rule:#bb9470;--binding:#334a3c;
+  --cloth:#e5cc98;
+}
+.mys-edition.oc-a-table.art-light-velours {--sheet:#f4e3df;--type:#392432;--oxide:#7e3652;--rule:#b18c9a;--binding:#452c40;--cloth:#e2c6c7}
+.mys-edition.oc-a-table.art-light-intime {--sheet:#fae9ce;--type:#412b20;--oxide:#95432d;--binding:#5c3728;--cloth:#ddba81}
+.mys-edition.oc-a-table.art-light-eclat {--sheet:#fff6dd;--type:#34351b;--oxide:#815126;--binding:#56542e;--cloth:#ebd7a2}
+.mys-edition.oc-a-table.oc-card .birthday-scene {
+  --album-reader:var(--type);
+  color:var(--type);background:var(--sheet);border-inline-start:clamp(.4rem,.9cqi,.68rem) solid var(--binding);
+}
+.mys-edition.oc-a-table .birthday-scene--cover {
+  padding-inline:clamp(1.5rem,5.2cqi,4rem);min-height:clamp(30rem,61cqi,43rem);
+}
+.mys-edition.oc-a-table .birthday-scene--cover .birthday-scenery {
+  inset:5% 3.5% 7% 49%;border:1px solid var(--oxide);padding:.3rem;
+  border-radius:48% 48% .12rem .12rem;background:var(--art) 78% center / cover content-box no-repeat;
+  box-shadow:0 0 0 .3rem var(--sheet),0 0 0 calc(.3rem + 1px) var(--rule);
+}
+.mys-edition.oc-a-table .birthday-label {
+  display:block;width:fit-content;margin:0 0 1.4rem;padding:0 0 .55rem;border-bottom:1px solid var(--oxide);
+  color:var(--oxide);background:none;font:700 .77rem/1.3 var(--body);letter-spacing:.13em;
+}
+.mys-edition.oc-a-table .birthday-label::before {content:none}
+.mys-edition.oc-a-table.oc-card .birthday-heading {width:47%;padding:0}
+.mys-edition.oc-a-table.oc-card .birthday-heading h1 {
+  color:var(--type);font:500 clamp(3rem,7.75cqi,6.4rem)/.98 var(--serif);letter-spacing:-.055em;font-style:italic;
+}
+.mys-edition.oc-a-table .birthday-stage:has(.birthday-photo) .birthday-heading {width:auto}
+.mys-edition.oc-a-table .birthday-scene--cover .birthday-photo {align-self:end;transform:rotate(-3deg)}
+.mys-edition.oc-a-table .birthday-photo {
+  padding:.42rem .42rem .8rem;border:1px solid var(--rule);background:var(--sheet);color:var(--type);
+  box-shadow:0 .5rem 1rem #271e142b;
+}
+.mys-edition.oc-a-table .birthday-phrase {
+  color:var(--type);font:500 clamp(2.1rem,5.1cqi,4rem)/1.05 var(--serif);letter-spacing:-.04em;
+}
+.mys-edition.oc-a-table.oc-card .birthday-story-copy {
+  position:relative;max-width:38rem;padding:0;background:none;color:var(--type);
+}
+.mys-edition.oc-a-table.oc-card .birthday-story-copy p {color:var(--type);font:400 clamp(1.14rem,2.2cqi,1.46rem)/1.55 var(--serif);max-width:48ch}
+.mys-edition.oc-a-table .birthday-scene--story .birthday-scenery {
+  inset:0 0 0 74%;background:var(--art) 77% center / cover;border-left:.3rem double var(--oxide)
+}
+.mys-edition.oc-a-table .birthday-scene--story .birthday-story-copy {max-width:68%;border-top:1px solid var(--oxide);padding-top:1.65rem}
+.mys-edition.oc-a-table .birthday-stage:has(.birthday-photo) .birthday-story-copy {max-width:none}
+.mys-edition.oc-a-table.oc-card :is(.birthday-scene--memory,.birthday-scene--recollection) {
+  background:linear-gradient(90deg,var(--cloth) 0%,var(--sheet) 12%,var(--sheet) 99%,var(--rule));
+}
+.mys-edition.oc-a-table :is(.birthday-scene--memory,.birthday-scene--recollection) .birthday-story-copy {
+  padding:clamp(1.1rem,3cqi,2.5rem);border:1px solid var(--rule);max-width:38rem;
+}
+.mys-edition.oc-a-table .birthday-scene--recollection .birthday-story-copy {justify-self:end}
+.mys-edition.oc-a-table.oc-card .birthday-scene--closing {--album-reader:var(--sheet);background:var(--binding);color:var(--sheet)}
+.mys-edition.oc-a-table .birthday-scene--closing .birthday-story-copy {padding:1.4rem 0;border-block:1px solid var(--rule)}
+.mys-edition.oc-a-table.oc-card .birthday-scene--closing :is(.birthday-phrase,.birthday-story-copy p) {color:var(--sheet)}
+.mys-edition.oc-a-table .birthday-scene--closing .birthday-phrase {font:italic 500 clamp(1.9rem,4cqi,2.8rem)/1.05 var(--serif)}
+.mys-edition.oc-a-table.oc-card .birthday-scene--closing .birthday-story-copy p:not(.birthday-signature) {font:400 clamp(1.3rem,3.2cqi,2rem)/1.4 var(--serif)}
+.mys-edition.oc-a-table .birthday-scene--closing .birthday-story-copy .birthday-signature {font-style:italic;color:var(--cloth)}
+.mys-edition.oc-a-table.oc-card .birthday-scene--rendezvous {background:var(--art) 75% center / cover no-repeat,var(--cloth)}
+.mys-edition.oc-a-table .birthday-scene--rendezvous .edition-folio {padding:.14rem .45rem;border-radius:.16rem;background:var(--sheet);color:var(--type)}
+.mys-edition.oc-a-table .birthday-ticket {
+  justify-self:start;margin:0;max-width:37rem;background:var(--sheet);border:1px solid var(--rule);
+  outline:1px solid var(--rule);outline-offset:-.6rem;box-shadow:0 .7rem 2rem #251f156b;
+}
+.mys-edition.oc-a-table .birthday-ticket h2 {color:var(--oxide);font:italic 500 clamp(2.35rem,5.7cqi,4.3rem)/1 var(--serif)}
+.mys-edition.oc-a-table .birthday-facts {border-color:var(--rule)}
+.mys-edition.oc-a-table .birthday-facts dt {color:var(--oxide)}
+.mys-edition.oc-a-table .birthday-facts dd {color:var(--type)}
+.mys-edition.oc-a-table .birthday-nav a {font:650 .91rem/1.2 var(--body);padding:.54rem .95rem;border-radius:.16rem}
+.mys-edition.oc-a-table .birthday-nav .birthday-back {background:var(--sheet);color:var(--type);border:1px solid var(--rule)}
+.mys-edition.oc-a-table .birthday-nav .birthday-forward {background:var(--binding);color:#fff8e6;border:1px solid var(--sheet)}
+
+@container edition-fete (max-width:620px) {
+  .mys-edition:is(.oc-confettis,.oc-a-table) .birthday-scene {min-height:31rem;padding:1.6rem 1.25rem}
+  .mys-edition:is(.oc-confettis,.oc-a-table) .birthday-stage:has(.birthday-photo) {grid-template-columns:minmax(0,1fr);gap:1.05rem}
+  .mys-edition:is(.oc-confettis,.oc-a-table) .birthday-photo img {max-height:12.75rem}
+  .mys-edition:is(.oc-confettis,.oc-a-table) .birthday-nav {gap:.6rem;margin-top:1.45rem}
+  .mys-edition:is(.oc-confettis,.oc-a-table) .birthday-facts {grid-template-columns:minmax(0,1fr)}
+  .mys-edition.oc-confettis .birthday-scene--cover {
+    min-height:32rem;background:linear-gradient(0deg,#080b42ee 2%,#09094485 39%,transparent 75%),var(--art) 68% top / auto 100% no-repeat,var(--stage);
+  }
+  .mys-edition.oc-confettis .birthday-scene--cover .birthday-stage {align-content:end}
+  .mys-edition.oc-confettis .birthday-heading {max-width:none}
+  .mys-edition.oc-confettis .birthday-heading h1 {font-size:clamp(3.05rem,14cqi,5.8rem);max-width:13ch;line-height:.92}
+  .mys-edition.oc-confettis .birthday-label {margin-bottom:1.05rem}
+  .mys-edition.oc-confettis .birthday-scene--cover .birthday-stage:has(.birthday-photo) {align-content:center}
+  .mys-edition.oc-confettis .birthday-scene--cover .birthday-photo {grid-row:1;justify-self:end}
+  .mys-edition.oc-confettis .birthday-scene--cover .birthday-photo img {max-height:11rem}
+  .mys-edition.oc-confettis .birthday-scene--story {background:linear-gradient(106deg,var(--stage) 75%,transparent 75.4%),var(--art) 79% center / cover,var(--stage)}
+  .mys-edition.oc-confettis .birthday-scene--story .birthday-story-copy {max-width:77%}
+  .mys-edition.oc-confettis :is(.birthday-scene--memory,.birthday-scene--recollection) .birthday-story-copy {max-width:87%}
+  .mys-edition.oc-confettis :is(.birthday-scene--memory,.birthday-scene--recollection) .birthday-scenery {inset:0 0 0 92%;transform:none;border:0}
+  .mys-edition.oc-confettis .birthday-scene--recollection .birthday-scenery {inset:0 92% 0 0}
+  .mys-edition.oc-confettis .birthday-scene--closing .birthday-story-copy {max-width:100%}
+  .mys-edition.oc-a-table.oc-card .birthday-scene--cover {
+    padding-top:clamp(13rem,56cqi,18rem);min-height:33rem;
+  }
+  .mys-edition.oc-a-table .birthday-scene--cover .birthday-scenery {inset:1.1rem 6% auto;height:clamp(11rem,45cqi,15rem);border-radius:7rem 7rem 0 0;background-position:68% 52%}
+  .mys-edition.oc-a-table.oc-card .birthday-heading {width:100%}
+  .mys-edition.oc-a-table.oc-card .birthday-heading h1 {max-width:14ch;font-size:clamp(2.75rem,12.7cqi,4.6rem)}
+  .mys-edition.oc-a-table .birthday-label {margin-bottom:.8rem}
+  .mys-edition.oc-a-table .birthday-scene--cover:has(.birthday-photo) {padding-top:1.4rem}
+  .mys-edition.oc-a-table .birthday-scene--cover:has(.birthday-photo) .birthday-stage {align-content:start}
+  .mys-edition.oc-a-table .birthday-scene--cover .birthday-photo {grid-row:1;justify-self:center;margin:0 0 .65rem}
+  .mys-edition.oc-a-table .birthday-scene--cover .birthday-photo img {max-height:11rem}
+  .mys-edition.oc-a-table .birthday-scene--story .birthday-scenery {inset:0 0 0 90%}
+  .mys-edition.oc-a-table .birthday-scene--story .birthday-story-copy {max-width:90%}
+}
+@media print {
+  .mys-edition:is(.oc-confettis,.oc-a-table) .birthday-scene {break-inside:avoid}
+}
+@container edition-fete (max-width:430px) {
+  .mys-edition:is(.oc-confettis,.oc-a-table) .birthday-nav:has(>.birthday-back):has(>.birthday-forward) {
+    grid-template-columns:repeat(2,minmax(0,1fr));row-gap:.3rem;
+  }
+  .mys-edition:is(.oc-confettis,.oc-a-table) .birthday-nav:has(>.birthday-back):has(>.birthday-forward) .edition-folio {
+    grid-column:1 / -1;grid-row:1;justify-self:center;
+  }
+  .mys-edition:is(.oc-confettis,.oc-a-table) .birthday-nav:has(>.birthday-back):has(>.birthday-forward) a {
+    grid-row:2;padding-inline:.57rem;gap:.32rem;
+  }
+  .mys-edition:is(.oc-confettis,.oc-a-table) .birthday-nav:has(>.birthday-back) .birthday-forward {grid-column:2}
+}

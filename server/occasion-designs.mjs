@@ -164,15 +164,18 @@ export function renderOccasionBook(slug,c) {
   }
   const signed=scenes.findLast(scene=>scene.design==='closing') || scenes.at(-1);
   const link=(number,label,prev)=>`<a href="#birthday-scene-${number}" data-birthday-page="${number}" class="${prev?'birthday-back':'birthday-forward'}">${prev?'<span aria-hidden="true">←</span> ':''}${e(label)}${prev?'':' <span aria-hidden="true">→</span>'}</a>`;
-  return `<article class="oc-card oc-${slug} ${occasionArtClasses(slug,c)}" data-birthday-book>${scenes.map((scene,i)=>{
+  const edition=c.edition2026===true;
+  const demo=edition&&wedding&&c.editionSample==='mariage-cafe'?' data-edition-demo="mariage-cafe"':'';
+  return `<article class="oc-card oc-${slug} ${occasionArtClasses(slug,c)}${edition?' mys-edition':''}" data-birthday-book${demo}>${scenes.map((scene,i)=>{
     const sign=scene===signed?signature:'';
     const content=scene.content.includes(autograph)?scene.content.replace(autograph,()=>sign):scene.content+sign;
     const prev=i?link(i,scenes[i-1].label,true):'';
     const next=i<scenes.length-1?link(i+2,i?scenes[i+1].label:theme.open,false):'';
+    const folio=edition?`<span class="edition-folio" aria-label="Page ${i+1} sur ${scenes.length}">${String(i+1).padStart(2,'0')} / ${String(scenes.length).padStart(2,'0')}</span>`:'';
     return `<section class="birthday-scene birthday-scene--${scene.design}" id="birthday-scene-${i+1}" data-birthday-scene>
       <div class="birthday-scenery" aria-hidden="true">${slug==='confettis'?'<i></i>'.repeat(8):''}</div>
       <div class="birthday-stage">${content}</div>
-      ${prev||next?`<nav class="birthday-nav" aria-label="Pages de la carte">${prev}${next}</nav>`:''}</section>`;
+      ${prev||next?`<nav class="birthday-nav" aria-label="Pages de la carte">${prev}${folio}${next}</nav>`:''}</section>`;
   }).join('')}</article>`;
 }
 

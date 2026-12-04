@@ -270,6 +270,7 @@ document.addEventListener('click',event=>{
   const opener=event.target.closest?.('[data-mys-fetes-open]');
   if(!opener||event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   const card=opener.closest('.mf-story-card');
+  if(card?.classList.contains('mf-edition'))return;
   const chapters=card?.querySelector('.mf-chapters');
   if(!chapters)return;
   event.preventDefault();

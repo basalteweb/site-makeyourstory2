@@ -1,0 +1,53 @@
+@font-face {
+  font-family:"Instrument Serif";
+  src:url("/assets/mys-edition-serif-regular.woff2") format("woff2");
+  font-weight:400;
+  font-style:normal;
+  font-display:swap;
+}
+@font-face {
+  font-family:"Instrument Serif";
+  src:url("/assets/mys-edition-serif-italic.woff2") format("woff2");
+  font-weight:400;
+  font-style:italic;
+  font-display:swap;
+}
+/* The folio gives readers a consistent place to turn the page in every collection. */
+.mys-edition[data-birthday-book] .birthday-nav {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:center;
+  gap:clamp(.45rem,2vw,1.3rem);
+}
+.mys-edition .birthday-back {grid-column:1;grid-row:1;justify-self:start}
+.mys-edition .birthday-forward {grid-column:3;grid-row:1;justify-self:end}
+.mys-edition .edition-folio {
+  grid-column:2;
+  grid-row:1;
+  white-space:nowrap;
+  color:inherit;
+  font:500 .7rem/1.5 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:.08em;
+}
+.mys-edition .birthday-nav a {
+  box-sizing:border-box;
+  min-width:0;
+  max-width:100%;
+  min-height:44px;
+  overflow-wrap:anywhere;
+}
+.mys-edition .birthday-nav a span[aria-hidden] {flex-shrink:0}
+.mys-edition .birthday-nav:has(>.edition-folio:first-child) {
+  grid-template-columns:auto minmax(0,1fr);
+}
+.mys-edition .birthday-nav:has(>.edition-folio:first-child) .edition-folio {grid-column:1}
+.mys-edition .birthday-nav:has(>.edition-folio:first-child) .birthday-forward {grid-column:2}
+.mys-edition .birthday-nav:has(>.edition-folio:last-child) {grid-template-columns:minmax(0,1fr) auto}
+.mys-edition .birthday-nav:has(>.edition-folio:last-child) .edition-folio {justify-self:end}
+@media (prefers-reduced-motion:reduce) {
+  .mys-edition .birthday-stage,.mys-edition .birthday-scenery {animation:none;transition:none}
+}
+@media print {
+  .mys-edition[data-birthday-book] .birthday-nav {display:none}
+}

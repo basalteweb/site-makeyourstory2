@@ -9,7 +9,7 @@ import { queueMail } from './mail.mjs';
 import { storyMode, storySteps, storyTurnInput, storyTurn } from './story-dialogue.mjs';
 import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, post, submit } from './ui.mjs';
 
-import { templates } from './selfserve-catalogue.mjs';
+import { collectionCover, templates } from './selfserve-catalogue.mjs';
 import {occasions,renderOccasion} from './occasion-designs.mjs';
 import {occasionArtFields} from './occasion-art.mjs';
 import {occasionTurn,photoDirection,detailSteps,initialQuestion} from './occasion-guide.mjs';
@@ -81,10 +81,17 @@ const previewBody = (markup, isPrivate) => isPrivate
 const blankPreview = '<p>Ajoutez un titre pour voir apparaître votre création.</p>';
 async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl = null, inline = false, classic = false) {
   if(slug==='joyeuses-fetes'&&isPrivate)c={...c,decorHeading:c.decorHeading??'',festiveMoments:true,immersiveEdition:true};
-  return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
+  return c.title ? previewBody(await renderDesign(slug,{
+    ...c,edition2026:c.edition2026 ?? (slug!=='joyeuses-fetes'||!classic),photoUrl,venuePhotoUrl,cinemaOpen:inline
+  },classic),isPrivate) : blankPreview;
 }
+const editionSheets={
+  eternite:'mariage',confettis:'fete','a-table':'fete','premiers-jours':'intime','billet-doux':'intime','joyeuses-fetes':'noel'
+};
+const editionStyles=slug=>['mys-edition','mys-edition-'+editionSheets[slug],'mys-edition-studio']
+  .map(sheet=>`<link rel="stylesheet" href="/assets/${sheet}.css?v=1">`).join('');
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css?v=dialogue-photo-6"><script defer src="/assets/mys-selfserve.js?v=dialogue-photo-6"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css?v=collection-1">${slug?editionStyles(slug):''}<script defer src="/assets/mys-selfserve.js?v=collection-1"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -260,7 +267,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       order by updated_at desc limit 12`,[req.user?.id || null,browserDigest(req)]);
     const events={...Object.fromEntries(Object.values(occasions).map(t=>[t.category,{label:t.label,desc:t.name}])),mariage:{label:'Mariage',desc:'Une invitation à dérouler. Modèle Éternité.'},voeux:{label:'Joyeuses fêtes',desc:'Une carte de vœux numérique à partager.'}};
     const selected=typeof req.query.evenement==='string'&&Object.hasOwn(events,req.query.evenement)?req.query.evenement:null;
-    const cases=Object.entries(templates).map(([slug,t])=>`<a class="atelier-tile" href="/creer/modeles/${slug}"><img src="${e(t.image||t.sample.photoUrl)}" alt="" loading="lazy"><div><small>${e(events[t.category].label)}</small><strong>${e(t.name)}</strong></div></a>`).join('');
+    const cases=Object.entries(templates).map(([slug,t])=>`<a class="atelier-tile edition-tile" href="/creer/modeles/${slug}"><img src="${collectionCover(slug)}" alt="" loading="lazy"><div><small>${e(events[t.category].label)}</small><strong>${e(t.name)}</strong></div></a>`).join('');
     const browser=selected&&config.selfserveEnabled&&!req.user?anonymousBrowser(req,res):browserDigest(req);
     const open=selected?await recentOpenDrafts(db,req.user?.id||null,browser):[];
     const cards=Object.entries(templates).filter(([,t])=>t.category===selected).map(([slug,t])=>panel(t.name,`<p>${e(events[t.category].label)} · ${e(euro(t.amount))} TTC à la publication.</p>
@@ -280,8 +287,22 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const t=productOf(slug);
     const browser=req.user?browserDigest(req):anonymousBrowser(req,res);
     const [existing]=await recentOpenDrafts(db,req.user?.id||null,browser,slug);
-    showPrivate(res,t.name, (await renderDesign(slug,t.sample,classicFor(req)))+panel('Personnalisez ce modèle',
-      `<p>${e(euro(t.amount))} TTC uniquement au moment de publier.</p><div class="button-row">${draftActions(slug,existing)}</div>`),req.user,slug);
+    const classic=classicFor(req);
+    const card=await renderDesign(slug,{...t.sample,edition2026:slug!=='joyeuses-fetes'||!classic},classic);
+    const edition=`<div class="mys-edition-studio">
+      <div class="mys-edition-bar">
+        <nav class="mys-edition-trail" aria-label="Fil d’Ariane">
+          <a href="/creer/"><span aria-hidden="true">←</span> Les modèles</a>
+          <span aria-current="page">${e(t.name)}</span>
+        </nav>
+        <div class="mys-edition-order">
+          <div class="mys-edition-actions">${draftActions(slug,existing)}</div>
+          <p>${e(euro(t.amount))} TTC à la publication</p>
+        </div>
+      </div>
+      <div class="mys-edition-frame">${card}</div>
+    </div>`;
+    showPrivate(res,t.name,edition,req.user,slug);
   });
   router.post('/creer/brouillons',async(req,res)=>{
     assert(config.selfserveEnabled,404,'Le studio autonome n’est pas encore ouvert.');
@@ -444,7 +465,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   router.get(`${route}/apercu`,async(req,res)=>{
     const d=await claim(req,await owned(db,req,req.params.id));
     const t=info(d), path=pathTo(d.id), p=await getPurchase(d);
-    const c=d.paid_at&&p ? {...p.snapshot,fetesBook:p.snapshot?.fetesBook===true,birthdayBook:p.snapshot?.birthdayBook===true} : d.contents;
+    const c=d.paid_at&&p ? {...p.snapshot,fetesBook:p.snapshot?.fetesBook===true,birthdayBook:p.snapshot?.birthdayBook===true,edition2026:p.snapshot?.edition2026===true} : d.contents;
     const classic = d.paid_at ? p?.snapshot?.designVersion!=='cinema' : classicFor(req);
     const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null,false,classic);
     let proceed='';
@@ -538,8 +559,8 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         terms_version,terms_accepted_at,checkout_key,publication_months) values($1,$2,$3,$4,$5,$6,$7,'checkout',$8,now(),$9,$10) returning *`,
         [customer.id,t.product,t.name,t.category,t.amount,email,d.contents.signature||email,config.termsVersion,randomUUID(),months]);
       const design = d.template==='joyeuses-fetes'
-        ? (classicFor(req)?{}:{designVersion:'cinema',fetesBook:true,decorHeading:d.contents.decorHeading??'',festiveMoments:true,immersiveEdition:true})
-        : {birthdayBook:true};
+        ? (classicFor(req)?{}:{designVersion:'cinema',fetesBook:true,decorHeading:d.contents.decorHeading??'',festiveMoments:true,immersiveEdition:true,edition2026:true})
+        : {birthdayBook:true,edition2026:true};
       await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
         select $1,id,(contents - 'occasionMemory') || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
       await tx.query('update selfserve_drafts set current_order_id=$2,claim_email=null,updated_at=now() where id=$1',[d.id,created.id]);

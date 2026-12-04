@@ -45,19 +45,48 @@ function cinemaEnvelope(title) {
   </summary>`;
 }
 
-function winterAlbum(pages){
+function winterJacket(title) {
+  return `<summary class="mf-cinema-toggle" aria-label="Ouvrir ou refermer l’enveloppe">
+    <span class="mf-cinema-closed-label mw-jacket">
+      <span class="mw-frontispiece" aria-hidden="true"></span>
+      <span class="mw-inscription">
+        <span class="mw-address">Une lettre pour vous</span>
+        <span class="mw-jacket-title">${e(title)}</span>
+        <span class="mw-foil" aria-hidden="true">${winterSeal()}</span>
+        <span class="mw-break-seal">Ouvrir l’enveloppe <span aria-hidden="true">→</span></span>
+      </span>
+    </span>
+    <span class="mf-cinema-open-label">Refermer l’enveloppe</span>
+  </summary>`;
+}
+
+function winterOpening({photo, alt, kicker, title, message, date, location, signature, nextPage}) {
+  return `<section id="noel-ouverture" tabindex="-1" class="mw-opening${photo?' mw-opening--photo':''}" aria-label="Les vœux">
+    ${photo?`<figure class="mw-opening-photo"><img src="${e(photo)}" alt="${e(alt||'Photo de vos proches')}" data-mys-label="Photographie principale" decoding="async"></figure>`:'<div class="mw-boughs" aria-hidden="true"></div>'}
+    <div class="mw-opening-copy"><p class="mw-eyebrow" data-mys-label="Surtitre">${e(kicker)}</p>
+      <h1 data-mys-label="Titre principal">${e(title)}</h1>
+      <p class="mw-greeting" data-mys-label="Message de fêtes">${e(message)}</p>
+      ${date||location?`<div class="mw-where">${date?`<p data-mys-label="Date">${e(date)}</p>`:''}${location?`<p data-mys-label="Lieu">${e(location)}</p>`:''}</div>`:''}
+      <p class="mw-sign" data-mys-label="Signature">${e(signature)}</p>
+      ${nextPage?`<a class="mw-turn" href="#${nextPage}" data-mys-fetes-open>Tourner la page <span aria-hidden="true">→</span></a>`:''}
+    </div>
+  </section>`;
+}
+
+function winterAlbum(pages,edition){
   return `<div class="mf-album">${pages.map((page,i)=>{
     const previous=pages[i-1];
     const next=pages[i+1];
-    const previousLink=previous?`<a href="#noel-page-${previous.id}" rel="prev"><span aria-hidden="true">←</span> Retour</a>`:'';
+    const previousLink=previous||edition?`<a href="${previous?'#noel-page-'+previous.id:'#noel-ouverture'}" rel="prev"><span aria-hidden="true">←</span> Retour</a>`:'';
     const nextLink=next?`<a href="#noel-page-${next.id}" rel="next">${e(next.link)} <span aria-hidden="true">→</span></a>`:'';
     return `<div class="mf-album-page" id="noel-page-${page.id}" tabindex="-1">${page.html}
-       ${previousLink||nextLink?`<nav class="mf-album-nav" aria-label="Pages de la carte">${previousLink}${nextLink}</nav>`:''}</div>`;
+       ${previousLink||nextLink?`<nav class="mf-album-nav" aria-label="Pages de la carte">${previousLink}${edition?`<span class="mw-folio" aria-label="Page ${i+1} sur ${pages.length}">${i+1} / ${pages.length}</span>`:''}${nextLink}</nav>`:''}</div>`;
   }).join('')}</div>`;
 }
 
 /** Shared festive design for preview and publication. Input is plain text; photo, if present, must be a same-origin path. */
 export function renderFetes(contents = {}) {
+  const edition=contents.edition2026===true;
   const photo = safePhoto(contents.photoUrl);
   const decor=safePhoto(contents.venuePhotoUrl);
   const art=contents.immersiveEdition?cleanArt(contents):{};
@@ -66,7 +95,7 @@ export function renderFetes(contents = {}) {
   const artClasses=(art.artWorld?' mf-world-'+art.artWorld:'')+(art.artPace?' mf-pace-'+art.artPace:'');
   const family=Boolean(contents.familyStory||portraitInAlbum);
   const decoration=Boolean(decor||contents.decorStory);
-  const firstChapter=family||decoration||contents.elvesNote||contents.santaNote;
+  const firstChapter=family||decoration||contents.elvesNote||contents.santaNote||(edition&&contents.ending);
   const title = contents.title || fetesDefaults.title;
   const message = contents.message || fetesDefaults.message;
   const signature = contents.signature || fetesDefaults.signature;
@@ -88,15 +117,16 @@ export function renderFetes(contents = {}) {
     decor:[{id:'detail',link:contents.decorHeading||'Un instant de Noël',html:chapters.decor}],
     letters:[{id:'lutins',link:'Le mot des lutins',html:elves},{id:'pere-noel',link:'La lettre du Père Noël',html:santa}]
   };
-  const album=contents.fetesBook!==false && contents.immersiveEdition && firstChapter ? winterAlbum([
+  const pages=contents.fetesBook!==false && contents.immersiveEdition && firstChapter ? [
     ...order.flatMap(k=>albumPages[k]).filter(p=>p.html),
     {id:'dernier-mot',link:'Le dernier mot',html:ending}
-  ]) : '';
+  ] : [];
+  const album=pages.length?winterAlbum(pages,edition):'';
   const kicker={atelier:'Courrier d’un Noël enchanté',lumieres:'Quand décembre s’allume',reveillon:'Au chaud, ensemble'};
-  return `<article class="mf-card${contents.immersiveEdition?' mf-immersive-edition':''}${artClasses}${firstChapter ? ' mf-story-card' : ''}" aria-label="Carte de fêtes">
-    <details class="mf-cinema"${contents.cinemaOpen?' open':''}>${cinemaEnvelope(title)}
+  return `<article class="mf-card${edition?' mf-edition':''}${contents.immersiveEdition?' mf-immersive-edition':''}${artClasses}${firstChapter ? ' mf-story-card' : ''}" aria-label="Carte de fêtes">
+    <details class="mf-cinema"${contents.cinemaOpen?' open':''}>${edition?winterJacket(title):cinemaEnvelope(title)}
     <div class="mf-cinema-content">
-    <div class="mf-hero mf-cinema-shot${heroPhoto?' mf-cinema-shot--photo':' mf-cinema-shot--illustrated'}">
+    ${edition?winterOpening({photo:heroPhoto,alt:contents.photoAlt,kicker:contents.kicker||kicker[art.artWorld]||'Un hiver à partager',title,message,date,location:contents.location,signature,nextPage:pages.length?'noel-page-'+pages[0].id:firstChapter?'noel-en-famille':''}):`<div class="mf-hero mf-cinema-shot${heroPhoto?' mf-cinema-shot--photo':' mf-cinema-shot--illustrated'}">
       ${heroPhoto?`<img class="mf-cinema-photo" src="${e(heroPhoto)}" alt="${e(contents.photoAlt||'Photo de vos proches')}" data-mys-label="Photographie principale" decoding="async">`:''}
       <div class="mf-frame" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       <div class="mf-nightlights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
@@ -106,7 +136,7 @@ export function renderFetes(contents = {}) {
       ${date || contents.location ? `<div class="mf-practical">${date ? `<p data-mys-label="Date">${e(date)}</p>` : ''}${contents.location ? `<p data-mys-label="Lieu">${e(contents.location)}</p>` : ''}</div>` : ''}
       <p class="mf-signature" data-mys-label="Signature">${e(signature)}</p>
       ${firstChapter?`<a class="mf-open" href="#noel-en-famille" data-mys-fetes-open>Ouvrir notre Noël <span aria-hidden="true">↓</span></a>`:''}</div>
-    </div>
+    </div>`}
     ${firstChapter?`<div id="noel-en-famille" class="mf-chapters" tabindex="-1">
       ${album || order.map(key=>chapters[key]).join('')+ending}
     </div>`:''}
