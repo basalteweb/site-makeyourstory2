@@ -78,6 +78,8 @@ const explicitClose=s=>/^(?:non[, ]+)?(?:c[' ]?est (?:tout|bon|fini|parfait)|j.a
 const confused=s=>/\b(?:je (?:ne )?comprend[s]? pas|je (?:ne )?comprends? (?:rien|plus)|j.ai pas compris|je n.ai pas compris|ca (?:veut dire quoi|signifie quoi)|qu.est.ce que (?:tu veux|vous voulez) dire|c.est quoi (?:la|ta|votre) question)\b/.test(plain(s));
 const repeated=s=>/\b(?:deja (?:dit|fait|donne|repondu)|je (?:te |vous )?l.?ai dit|je (?:te |vous )?lai dit)\b/.test(plain(s));
 const isolatedPostal=s=>/^\s*(?:(?:le )?(?:code postal|cp)\s*[:=]?\s*)?(\d{5})[.!\s]*$/i.exec(s)?.[1]||'';
+const briefTheme=/^(?:(?:une?|ma|mon|notre) )?(?:(?:soiree|fete|journee|invitation)(?: (?:de |du |d'))?)?(?:noel|fin d'annee|nouvel an|anniversaire|reveillon|paques|cremaillere|retrouvailles)[ .!]*$/u;
+const justAudience=/^(?:(?:pour|avec|j'invite|nous invitons|(?:je (?:veux|souhaite|voudrais)|nous (?:souhaitons|voulons|voudrions)|on (?:veut|souhaite)) inviter) )?(?:mes|nos|les|ma|notre|la) (?:amis|amies|copains|copines|collegues|proches|famille|parents)[.! ]*$/u;
 function audienceOf(s,pending){
   let source=s.replace(/[, ]+(?:je (?:te |vous )?l[’']?ai|je (?:te |vous )?lai|c[’']?est (?:ce que|déjà)).*$/iu,'').trim();
   let value=source.match(/\b(?:inviter|invitons|j[’']invite|destin[ée]e? (?:à|aux)|ce sera pour)\s+([^.,!?;\n]+)/iu)?.[1];
@@ -158,7 +160,7 @@ export function occasionConversation(slug,raw={},state={}){
       if(item?.role==='assistant')rememberQuestion(m,short(item.text,300));
       else if(item?.role==='user'&&typeof item.text==='string'&&!refusal(item.text)&&!confused(item.text)&&!repeated(item.text)&&!explicitClose(item.text)&&!rewriteRequest(item.text)){
         const delta={};recordFacts(slug,m,item.text,m.pending,state,delta);
-        if(!briefLogistics(item.text,delta,m.pending)&&!['audience','signature'].includes(m.pending))keepNote(m,item.text);
+        if(!briefLogistics(item.text,delta,m.pending)&&m.pending!=='signature'&&!(m.pending==='audience'&&justAudience.test(plain(item.text))))keepNote(m,item.text);
       }
     }
   }
@@ -167,7 +169,7 @@ export function occasionConversation(slug,raw={},state={}){
   const pending=m.pending,patch={},retouch=rewriteRequest(text),negative=refusal(text),confusion=confused(text),reminder=repeated(text),ending=explicitClose(text);
   if(!negative&&!confusion&&!ending&&!retouch){
     recordFacts(slug,m,text,pending,state,patch);
-    if(!reminder&&!briefLogistics(text,patch,pending)&&!['audience','signature'].includes(pending)&&!(m.audience&&plain(text)===plain(m.audience)))keepNote(m,text);
+    if(!reminder&&!briefLogistics(text,patch,pending)&&pending!=='signature'&&!justAudience.test(plain(text)))keepNote(m,text);
   }
   const invite=m.intent==='invitation'&&['a-table','eternite','confettis'].includes(slug);
   const hasCopy=Boolean(state.message||state.story),hasWords=Boolean(text);
@@ -204,6 +206,9 @@ export function occasionConversation(slug,raw={},state={}){
       immediate=direct(q);
     }else if(reminder){
       const q=nextUseful();immediate=direct(q,!q);
+    }else if(slug==='a-table'&&pending==='audience'&&!hasCopy&&m.notes.length===1&&briefTheme.test(plain(m.notes[0]))&&justAudience.test(plain(text))){
+      const evening=/\b(?:soiree|reveillon)\b/u.test(plain(m.notes[0]));
+      immediate=deliver({patch:{}},evening?'Qu’avez-vous prévu de faire ensemble ce soir-là ?':'Qu’aimeriez-vous faire ensemble pour l’occasion ?');
     }else if(hasCopy&&briefLogistics(text,patch,pending)){
       const q=nextUseful();immediate=direct(q,!q);
     }

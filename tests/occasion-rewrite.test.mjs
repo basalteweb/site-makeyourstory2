@@ -38,3 +38,34 @@ test('l’anniversaire conserve son ancienne réécriture et les renseignements 
   const proposal={message:'On se retrouve chez Antoine ?',program:'17 h 30'};
   assert.deepEqual(await proposeDraftRewrite('confettis',state,withPatch(proposal)),proposal);
 });
+
+test('une réécriture toujours incomplète conserve tout le brouillon, même si les autres champs sont exploitables',async()=>{
+  const state={title:'Une soirée pour mes trente ans',message:'Retrouvons-nous sur la piste pour mes trente ans.',story:'On a appris à danser dans la cuisine.'};
+  const original=structuredClone(state);
+  for(const slug of ['confettis','a-table']){
+    for(const field of ['title','message','story']){
+      let calls=0;
+      const rewrite={title:'Tous sur la piste',message:'Retrouvons-nous pour danser ensemble.',story:'Nos premiers pas, on les a faits dans la cuisine.'};
+      const fetchImpl=(...args)=>{
+        calls++;
+        return withPatch({...rewrite,[field]:rewrite[field]+' [Prénom]'}).fetchImpl(...args);
+      };
+      await assert.rejects(proposeDraftRewrite(slug,state,{env,fetchImpl}),error=>error.status===503,slug+'/'+field);
+      assert.equal(calls,2,slug+'/'+field+' : la proposition défectueuse est réessayée une fois');
+      assert.deepEqual(state,original);
+    }
+  }
+});
+
+test('une réécriture réparée au deuxième essai propose les mots aboutis et préserve l’original',async()=>{
+  const state={title:'Notre soirée',message:'On se retrouve au club Orion.'};
+  const corrected={title:'Une nuit au club Orion',message:'On vous attend sur la piste du club Orion.'};
+  const attempts=[{...corrected,message:'[Prénom] vous attend sur la piste du club Orion.'},corrected];
+  for(const slug of ['a-table','confettis']){
+    let calls=0;
+    const fetchImpl=(...args)=>withPatch(attempts[calls++]).fetchImpl(...args);
+    assert.deepEqual(await proposeDraftRewrite(slug,state,{env,fetchImpl}),corrected);
+    assert.equal(calls,2);
+    assert.deepEqual(state,{title:'Notre soirée',message:'On se retrouve au club Orion.'});
+  }
+});

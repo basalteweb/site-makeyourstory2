@@ -125,3 +125,24 @@ test('les souhaits naturels dans le récit et les questions concrètes restent p
   const r=await occasionTurn('eternite',{step:'detail',message:'Je veux lui prendre la main.'},{},{},{env,fetchImpl:(...args)=>{calls++;return fake({reply,ready:false,patch:{story}})(...args);}});
   assert.equal(calls,1);assert.equal(r.patch.story,story);assert.equal(r.reply,reply);
 });
+
+test('un prénom absent est omis dans le titre, le message et le chapitre après une nouvelle rédaction',async()=>{
+  const text='Je fête mes trente ans en boîte de nuit avec mes amis. Ma sœur et moi avons appris à danser ensemble dans la cuisine.';
+  const copy={title:'Trente ans sur la piste',message:'Pour mes trente ans, je vous garde une danse.',story:'Avec ma sœur, nos premiers pas de danse se sont faits dans la cuisine.'};
+  for(const field of ['title','message','story']){
+    const bad={...copy,[field]:copy[field]+' [Prénom]'};
+    const outputs=[bad,copy];
+    let calls=0;
+    const fetchImpl=(...args)=>fake({reply:'Quelle chanson lanciez-vous dans la cuisine ?',ready:false,patch:outputs[calls++]},body=>{
+      if(calls===2){
+        const prompt=JSON.parse(body.input);
+        assert.equal(prompt.propositionARevoir.patch[field],bad[field]);
+        assert.ok(prompt.pointsAReprendre.length);
+      }
+    })(...args);
+    const turn=await occasionTurn('confettis',{step:'detail',message:text},{},{},{env,fetchImpl});
+    assert.equal(calls,2,field+' doit déclencher une nouvelle proposition');
+    for(const key of Object.keys(copy))assert.equal(turn.patch[key],copy[key]);
+    assert.doesNotMatch(renderOccasion('confettis',turn.patch),/\[\s*pr[ée]nom\s*\]/iu);
+  }
+});

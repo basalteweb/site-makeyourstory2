@@ -35,6 +35,7 @@ const testStories={
     firstDetail:/Tisserands/i,secondDetail:/assiette|vaisselle|couleur/i
   }
 };
+const missingName=/\[\s*(?:votre |son |le )?pr[ée]nom\b[^\]]*\]/iu;
 let illustratedDrafts=0;
 function visibleText(html){
   return html.replace(/<[^>]+>/g,' ').replaceAll('&#39;',"'").replaceAll('&amp;','&')
@@ -53,6 +54,9 @@ async function storyRoundTrip(draft,editor,slug,scenario){
     assert.equal(answer.mode,'openai','Le test exige un échange réel');
     assert.equal(typeof answer.reply,'string');
     assert.ok(answer.reply.trim());
+    if(slug==='confettis'){
+      for(const field of ['title','message','story'])assert.doesNotMatch(answer.patch?.[field]||'',missingName,step+'/'+field);
+    }
     history.push({role:'user',text:message},{role:'assistant',text:answer.reply});
     for(const [key,value] of Object.entries(answer.patch||{}))state.set(key,value);
     const saved=await (await request(draft+'/enregistrer',state,true)).json();
@@ -91,6 +95,7 @@ async function storyRoundTrip(draft,editor,slug,scenario){
   if(customDirection&&state.get('artScene')&&state.get('artScene')!=='signature'&&state.get('artLight')&&state.get('artLight')!=='signature')illustratedDrafts++;
   assert.match(preview,/Me proposer un nouveau texte/);
   if(slug==='confettis'){
+    assert.doesNotMatch(copy,missingName,'Le prénom du fêté est inconnu, la carte doit pouvoir être lue telle quelle.');
     const opening=state.get('message')||state.get('story');
     console.log('ANNIVERSAIRE_OUVERTURE_FICTIVE',JSON.stringify(opening));
     assert.ok(article.includes('2027-05-22'));

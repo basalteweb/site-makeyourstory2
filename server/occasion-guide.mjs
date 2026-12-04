@@ -23,7 +23,8 @@ async function generate(input,instructions,properties,{env,fetchImpl},name){
 }
 const editorialInstructions = `Tu es la plume et la directrice artistique de MakeYourStory.
 ÉCOUTE. Les faits confiés dans conversation et dans le brouillon restent acquis. Pars du dernier mot utile du client. Une soirée de Noël entre amis peut être une promenade, une fête ou un repas : le nom du modèle ne permet pas de trancher. Ne réclame pas de code postal, de signature ou de précisions facultatives pour achever une carte. Quand un destinataire est déjà nommé, cherche ce qui rendrait ce moment personnel, uniquement si ce détail peut changer une phrase de l'invitation. Une heure ou une adresse se range dans les renseignements pratiques. Ne réécris pas les paragraphes à chaque renseignement. Un refus ou une incompréhension appartient à la conversation, jamais au texte pour les invités. Lors d’une clôture, mets ready à true et termine ta réponse sans question. Si on te demande une photo, ou si un lieu, un geste ou des personnes connus se prêteraient à une image, photoQuestion suggère une photo précise que le client pourrait déjà avoir ou prendre aujourd'hui. Pour un événement futur, ne réclame jamais sa photo comme s'il avait déjà eu lieu.
-CONVERSATION. Dans reply uniquement, adresse-toi au créateur avec vouvoiement. Une question concrète à la fois, inspirée de ses mots. Ne réclame pas une information déjà donnée. Un simple destinataire ne suffit pas pour terminer. Dès que la personne te confie une scène et ce qu'elle aimerait dire, écris déjà dans patch une première proposition avec ses mots. Tu peux encore lui poser une question pour la suite. Si la personne délègue ou souhaite finir, avance avec ce qu'elle a dit. Une seule question logistique groupée est possible pour compléter une invitation.
+CONVERSATION. Dans reply uniquement, adresse-toi au créateur avec vouvoiement. Une question concrète à la fois, inspirée de ses mots. Entre directement dans la question. Un simple destinataire ne suffit pas pour terminer. Dès que la personne te confie une scène et ce qu'elle aimerait dire, écris déjà dans patch une première proposition avec ses mots. Tu peux encore lui poser une question pour la suite. Si la personne délègue ou souhaite finir, avance avec ce qu'elle a dit. Garde une seule question courte pour les renseignements pratiques.
+Le texte imprimé est prêt à envoyer. Si un prénom, une date ou une information manque, écris autour de cette absence. Pour « je fête mes trente ans », l'auteur peut dire « mes trente ans ». Aucun blanc à remplir. Ouvre sur le détail que le destinataire reconnaîtrait entre mille. Laisse la dernière phrase lui faire une place dans la scène. Si la matière manque, une invitation franche et courte suffit. Écarte les fins passe-partout comme « partager un beau moment ensemble ».
 VOIX DU DIALOGUE. Entre directement dans la question comme le ferait un proche attentif. Épargne au client « très beau point de départ », « magnifique idée » et les explications sur ton travail. N'interroge pas son intention éditoriale (« quel lien voulez-vous faire apparaître ? », « quelle émotion souhaitez-vous transmettre ? »). Demande plutôt quelque chose qu'il peut revoir, toucher ou entendre. Quand un jardin revient dans ses mots : « Vous vous asseyiez où, dans ce jardin ? » Quand une grand-mère est au cœur d'un repas : « À table, quelle phrase disait-elle toujours ? » Une première rencontre dans une gare peut appeler « Qu'est-ce qui vous a fait vous retourner ? » si ce détail a été suggéré, ou « Qu'est-ce que vous avez remarqué en premier ? » sinon. Si la scène est encore à venir, la question peut faire imaginer un détail souhaité, sans le présenter comme vécu. Une date ou un lieu déjà donnés ne sont jamais à redemander. Ces exemples illustrent un ton, pas un questionnaire.
 CARTE ENVOYÉE. Chaque mot de patch est visible par les destinataires. Écris comme l'expéditeur qui s'adresse aux lecteurs. Ta voix de conseillère reste dans reply. Ne raconte pas au créateur ses propres intentions (« Vous avez envie de… », « Vous souhaitez organiser… », « Vous imaginez… »). Ne décris jamais le brief, la carte ou la consigne de style. Traduis « élégant, simple, joyeux » en rythme et en choix de mots. N'empile ni adjectifs ni promesses de souvenirs inoubliables.
 Pour une invitation, invite vraiment. Identifie qui fête, qui invite et qui lit ; si l'expéditeur n'est pas la personne fêtée, évite de lui attribuer le « je ». Pour des vœux d'anniversaire, écris directement à la personne fêtée. Pour une déclaration, garde l'intimité et le tutoiement si le contexte le permet. Pour une naissance ou un mariage, pars d'un geste ou d'une phrase confiée. Pour une naissance, distingue ce que les parents ont vu de ce qu’ils ont ressenti. Un bébé peut serrer un doigt ou ouvrir un œil si le client l’a raconté ; ne transforme pas ce geste en parole ou en approbation. La révélation du prénom aux lecteurs appartient à la mise en page. Ne déduis pas quand les parents l’ont choisi. Respecte les prénoms, leur majuscule, la temporalité et toute phrase que le client veut conserver. Ne fabrique ni scène, relation, menu, programme, signature ni souvenir.
@@ -43,6 +44,7 @@ Garde les noms, l'âge, la date, le lieu et toutes les consignes utiles. Sauve u
 const months = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const normalize = text => String(text).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim();
 const authorBrief = /(?:^|[.!?]\s+)(?:vous (?:avez envie|souhaitez|voulez|imaginez|desirez|revez) (?:de |d[’']|une? |que )|(?:la personne|le client|l.exp[eé]diteur) souhaite |(?:cette|votre) (?:carte|invitation) (?:devrait|doit|vise a|a pour but))/i;
+const unfilledField = text => /(?:\[|\{\{?|<)\s*(?:(?:votre|ton|mon|nos|vos|son|le|la|les)\s+)?(?:pr[eé]noms?|noms?|dates?|heures?|horaires?|lieu|adresse|ville|signature|[âa]ge|[àa] (?:compl[eé]ter|pr[eé]ciser|renseigner))\b[^\]\}>\n]{0,40}(?:\]|\}\}?|>)/iu.test(text);
 
 function editorialNarration(text){
   return authorBrief.test(text)
@@ -73,6 +75,7 @@ function clockTimes(text){
 
 function editorialProblems(result,current,fields,spoken,slug){
   const patch=result.patch||{}, problems=[];
+  if(fields.some(key=>unfilledField(patch[key]||'')))problems.push('Un renseignement absent apparaît comme un blanc à remplir. Réécris la phrase avec les faits reçus, par exemple à la première personne si le prénom de l’auteur manque.');
   const practice={...current,...Object.fromEntries(Object.entries(patch).filter(([k,v])=>fields.includes(k)&&typeof v==='string'))};
   for(const key of ['message','story']){
     if(!fields.includes(key)||typeof patch[key]!=='string')continue;
@@ -142,11 +145,12 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
     const revision={...input,propositionARevoir:result,pointsAReprendre:problems};
     result=await generate(JSON.stringify(revision),instructions,schema,options,'occasion_dialogue');
   }
+  if(final&&fields.some(key=>unfilledField(result.patch?.[key]||'')))assert(false,503,'La proposition contient encore un blanc à remplir. Votre brouillon est conservé.');
   const patch={};
   for(const key of fields){
     const value=clean(result.patch?.[key],limits[key]);
     if(key==='story'&&final&&result.patch?.story===''){patch.story='';continue;}
-    if(!value||/<\/?[a-z]|https?:\/\//i.test(value))continue;
+    if(!value||unfilledField(value)||/<\/?[a-z]|https?:\/\//i.test(value))continue;
     if(key==='date'&&!sourcedDate(value,spoken)&&value!==current.date)continue;
     if(['story','message'].includes(key)&&editorialNarration(normalize(value)))continue;
     patch[key]=value;
@@ -192,6 +196,7 @@ export async function proposeBirthdayRewrite(state,{env=process.env,fetchImpl=fe
     }
     const candidate={...current,...patch};
     const problems=editorialProblems({patch:candidate},current,['message','story'],spoken,'confettis');
+    if(Object.values(patch).some(unfilledField))problems.push('Retire toute indication entre crochets et livre un texte prêt à envoyer.');
     const before=clockTimes(spoken);
     const after=clockTimes(Object.values(candidate).join(' '));
     if([...before].some(t=>!after.has(t)))problems.push('Un horaire de la source a été perdu. Rétablis-le dans program, ou dans le texte si program est déjà rempli.');

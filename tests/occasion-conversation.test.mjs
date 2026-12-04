@@ -30,16 +30,16 @@ test('un thème seul appelle une question sans inventer un repas ni montrer du t
 
 test('invitation de Noël entre amis : une relance incohérente et un message de service restent hors de la carte',async()=>{
   const opening=await turn('Soirée de Noël',{},[],{reply:'Avec qui passerez-vous cette soirée ?',ready:false},'opening');
-  const audience=await turn('Nous souhaitons inviter nos amis',opening.state,previous(opening.answer.reply),{
-    reply:wrongAudience,ready:false,patch:{message:invitation}
-  });
-  assert.doesNotMatch(audience.answer.reply,knownAudienceQuestion,'Les amis viennent d’être précisés.');
-  assert.match(printable(audience.state),/amis/i);
-  const correction=await turn('Nos amis je te lai dit',audience.state,previous(wrongAudience),{
+  const audience=await occasionTurn(slug,{step:'detail',message:'Nous souhaitons inviter nos amis',history:previous(opening.answer.reply)},opening.state,{},{env,fetchImpl:()=>{throw new Error('Un destinataire seul ne nécessite pas de rédaction.');}});
+  assert.equal(audience.reply,'Qu’avez-vous prévu de faire ensemble ce soir-là ?');
+  assert.match(JSON.parse(audience.patch.occasionMemory).audience,/nos amis/i);
+  assert.ok(!audience.patch.message&&!audience.patch.story);
+  assert.ok(audience.photoOffer);
+  const correction=await turn('Nos amis je te lai dit',{...opening.state,...audience.patch,message:invitation},previous(wrongAudience),{
     reply:wrongAudience,ready:false,patch:{message:'Vous avez raison, c’est bien noté : vos amis.'}
   });
   assert.doesNotMatch(printable(correction.state),supportInCard);
-  assert.match(printable(correction.state),/amis/i);
+  assert.equal(correction.state.message,invitation);
   assert.doesNotMatch(correction.answer.reply,knownAudienceQuestion);
   const confused=await turn('Je ne comprend pas',correction.state,previous(correction.answer.reply),{
     reply:'Quelle heure et quel lieu faut-il retenir ? Comment signerez-vous la carte ?',patch:{story:'Je ne comprend pas.'}
