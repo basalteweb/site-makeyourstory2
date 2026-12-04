@@ -45,7 +45,14 @@ test('une scène seulement répétée est retravaillée avant la prochaine quest
  let calls=0;
  const turn=await storyTurn(storyTurnInput({step:'family',message:source},{audience:'mes amis'}),{env,fetchImpl:async(_url,req)=>{
    const body=JSON.parse(req.body);
-   if(calls)assert.match(body.instructions,/Reprends la rédaction/);
+   if(calls){
+     const contract=body.text.format.schema.properties.patch;
+     assert.deepEqual(contract.required,['familyStory']);
+     assert.equal(contract.properties.familyStory.type,'string');
+     const material=JSON.parse(body.input);
+     assert.equal(material.sourcesConfiees.familyStory,source);
+     assert.equal(Object.hasOwn(material,'current'),false);
+   }
    const result={patch:{familyStory:calls++?prose:source},reply:question,next:'family'};
    return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify(result)}]}]})};
  }});
@@ -600,4 +607,37 @@ test('changer seulement le verbe entre deux longues parties reprises appelle une
   const options=christmasModel([{patch:{familyStory:partial}},{patch:{familyStory:revised}}]);
   const result=await storyTurn(storyTurnInput({step:'family',message:source},{}),options);
   assert.equal(options.calls,2);assert.equal(result.patch.familyStory,revised);
+});
+test('une nouvelle phrase peut garder le verbe de l’objet si elle lui donne un autre sujet',async()=>{
+  const source='À Noël mon frère et moi avons ressorti le vieux moule à biscuits en forme de lune de notre grand-mère.';
+  const novel='La lune de ma grand-mère, mon frère la connaît aussi bien que moi. Nous avons ressorti le vieux moule à biscuits en forme de lune de notre grand-mère. Pour Noël, j’ai envie de vous envoyer cette lune-là.';
+  for(const step of ['family','finale']){
+    const raw=step==='family'?{step,message:source}:{step,message:'Composer la carte',eligible:['familyStory'],history:[{role:'user',text:source}]};
+    const options=christmasModel([{patch:{familyStory:novel}}]);
+    const result=await storyTurn(storyTurnInput(raw,step==='family'?{}:{familyStory:source}),options);
+    assert.equal(options.calls,1);assert.equal(result.patch.familyStory,novel);
+  }
+});
+test('dans un ancien brouillon dupliqué, une proposition factuelle peut survivre au changement de toute la scène',async()=>{
+  const old={message:'À vous, les amis. '+treeNote,familyStory:treeNote};
+  const revised='Je voudrais pouvoir ranger cette année entre deux décorations. Nos garçons auraient toujours l’âge de ce Noël : le premier a 6 ans et le dernier 1 an. Et nous serions encore juste là, devant le sapin.';
+  const options=christmasModel([{patch:{message:treeOpening,familyStory:revised}}]);
+  const result=await storyTurn(storyTurnInput({step:'finale',message:'Proposez une nouvelle rédaction complète',eligible:['message','familyStory']},old),options);
+  assert.equal(options.calls,1);assert.equal(result.patch.familyStory,revised);
+});
+test('la voix du parent peut souhaiter garder un souvenir sans imprimer une consigne éditoriale',async()=>{
+  const source='Nous sommes retournés voir le bateau bleu de notre père.';
+  const good='Ce bleu-là, j’aimerais le garder longtemps. Notre père avait un bateau de cette couleur. Cette année, nous sommes retournés le voir.';
+  const leaked='Le bateau bleu de notre père était là. Je garde ce moment de famille que j’ai voulu garder tel qu’il s’est déroulé, sans l’étirer ni le refaire.';
+  for(const step of ['family','finale']){
+    const current={familyStory:leaked,message:'À vous qui nous lisez, joyeux Noël !'};
+    const raw=step==='family'?{step,message:source}:{step,message:'Composer la carte',eligible:['familyStory'],history:[{role:'user',text:source}]};
+    const diagnostics=[];
+    const opts=christmasModel([{patch:{familyStory:leaked}},{patch:{familyStory:good}}],(input,attempt)=>{
+      if(attempt)diagnostics.push(...input.pointsAReprendre);
+    });
+    const output=await storyTurn(storyTurnInput(raw,current),opts);
+    assert.equal(opts.calls,2);assert.match(diagnostics.join(' '),/consigne de rédaction/);
+    assert.equal(output.patch.familyStory,good);
+  }
 });

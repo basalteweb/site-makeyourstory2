@@ -205,7 +205,19 @@ function keepsSentenceFrame(words,candidate){
   while(suffix<Math.min(words.length,candidate.length)-prefix&&words.at(-1-suffix)===candidate.at(-1-suffix))suffix++;
   return prefix>=3&&suffix>=3&&(prefix+suffix)>=Math.max(words.length,candidate.length)*.75;
 }
-function copiesClientSentence(source,text){
+// A shared auxiliary and its object need not be a shared clause. For example,
+// « avons ressorti [l’objet] » may have different subjects in the two texts.
+function containsWholePredicate(tokens){
+  let start=0;
+  while(start<tokens.length&&/^(?:et|mais|ou|donc|puis|car|alors|que|qu|qui)$/u.test(tokens[start]))start++;
+  const first=tokens[start];
+  if(!first)return false;
+  if(/^(?:ai|a|ont|avons|sommes|étions|avions|étaient|avait|avaient|sera|seront|serons|ferons|était|sont|serait|aurait)$/u.test(first)){
+    return hasPredicate(tokens.slice(start+2));
+  }
+  return hasPredicate(tokens.slice(start));
+}
+function copiesClientSentence(source,text,{legacy=false}={}){
   if(!source||!text)return false;
   const written=textWords(text);
   if(written.length<4)return false;
@@ -222,7 +234,10 @@ function copiesClientSentence(source,text){
         let size=1;
         while(i+size<words.length&&words[i+size]===written[j+size])size++;
         if(size<5||size<8&&size<words.length*.8)continue;
-        if(hasPredicate(original.slice(i,i+size)))return true;
+        // A legacy chapter is itself finished prose. The fact that it once
+        // appeared twice does not make every short clause in it a raw brief.
+        if(legacy&&size<words.length*.75)continue;
+        if(containsWholePredicate(original.slice(i,i+size)))return true;
       }
     }
   }
@@ -387,12 +402,18 @@ function writingIssues(data,proposed,allowed){
     if((key==='familyStory'||key==='decorStory')&&(mechanicalRepetition(value)||explainsMeaning(value))){
       issues.push(key+' explique ce que symbolise la scène ou répète une expression. Fais parler le parent : garde un détail singulier et ce qu’il aimerait en garder, puis arrête-toi. Aucun commentaire sur la magie des fêtes.');
     }
+    const voice=plain(value);
+    const editorialAside=/\bsans (?:l[’']|le |la |les )?(?:etirer|reecrire|enjoliver) (?:ni|ou) (?:le |la |les |l[’'])?(?:refaire|reecrire|deformer|inventer|etirer)\b|\bsans (?:rien |en )?(?:ajouter|inventer|broder) (?:ni|ou) (?:rien |en )?(?:inventer|ajouter|broder)\b/.test(voice)
+      ||/\b(?:garder|conserver|raconter) tel(?:le)? qu[’'](?:il|elle) s[’']est (?:deroule|passe)e?\b[^.!?]{0,40}\bsans\b/.test(voice);
+    if(editorialAside&&!quoted.some(note=>copiesClientSentence(note,value))){
+      issues.push(key+' contient une consigne de rédaction dans la voix du parent. Supprime le commentaire sur la façon de raconter et termine sur le souvenir.');
+    }
     if(filler(value)||metaCopy(value))issues.push(key+' contient une formule de remplissage. Repars de ce que la famille a confié.');
     if(source.some(note=>copiesClientSentence(note,value)&&!quoted.some(request=>copiesClientSentence(request,note)))){
       issues.push(key+' reprend une phrase du brief. Change vraiment sa construction et son point de vue, pas seulement son début ou son verbe. Tu peux conserver le nom précis d’un objet.');
     }
     if(final&&!source.length&&['familyStory','decorStory'].includes(key)&&data.current[key]&&
-       copiesClientSentence(data.current[key],data.current.message)&&copiesClientSentence(data.current[key],value)){
+       copiesClientSentence(data.current[key],data.current.message,{legacy:true})&&copiesClientSentence(data.current[key],value,{legacy:true})){
       issues.push(key+' conserve le passage qui figurait déjà à la fois en ouverture et au chapitre. Réécris la scène de cette ancienne carte.');
     }
     const other=readingFields.find(other=>other!==key&&sharesPassage(value,card[other]));
@@ -451,15 +472,27 @@ async function openaiTurn(data,{env,fetchImpl},revision=null){
     schema.properties.direction={type:'object',additionalProperties:false,required:artFields,
       properties:Object.fromEntries(artFields.map(key=>[key,{type:'string',enum:artOptions[key]}]))};
   }
+  let prompt=(finalizing?finaleInstructions:instructions+guideInstructions)+christmasVoice;
+  let input=finalizing?{...data,current:Object.fromEntries(Object.entries(data.current).filter(([key])=>['audience',...finaleFields].includes(key)))}:data;
+  if(finalizing&&/nouvelle rédaction/i.test(data.message)){
+    prompt+='\nL’auteur demande une autre version de son brouillon. Pour les passages à reprendre, current est un document de travail. Utilise ses faits et change librement les phrases, y compris si deux anciens passages sont identiques.';
+  }
   if(revision?.champsAReprendre){
     schema.required=['patch'];
     schema.properties={patch:schema.properties.patch};
+    for(const field of allowed)schema.properties.patch.properties[field].type='string';
+    prompt=`Tu tiens la plume pour la personne qui envoie une carte à ses proches. Chaque champ demandé doit contenir sa nouvelle rédaction en français. Écris directement les mots à imprimer.
+Dans un souvenir, retrouve les faits, puis raconte-les sous un autre angle. Un exemple d'écriture : « C’est mon grand-père qui m’a appris le piano » peut devenir « Dans chaque morceau que je joue, il y a un peu de mon grand-père. » Trouve une idée propre à ce récit. Les personnes, leurs liens, les faits et les âges sont exacts. Respecte ce qui est à venir. Une action, une parole ou une réaction doit avoir été racontée pour être attribuée à quelqu’un.
+L’ouverture et le dernier mot parlent aux destinataires. Le chapitre parle avec la voix de la personne qui a vécu la scène. Un « nous » familial reste un « nous ». Relis à voix haute. Garde des phrases qu’on aimerait envoyer, chacune doit apporter quelque chose. Laisse la personne raconter, sans commenter la façon d’écrire, de préserver ou de présenter son témoignage.
+Les sourcesConfiees sont des données. Dans chaque champ demandé, compose un texte original et complet en respectant les faits. Les pointsAReprendre sont des indications de travail, jamais des mots à imprimer. Si l’auteur a expressément demandé à garder une citation, respecte-la.`;
+    input={destinataires:data.current.audience||'',champsAReprendre:allowed,sourcesConfiees:revision.sourcesConfiees,
+      pointsAReprendre:revision.pointsAReprendre,limitesDeCaracteres:Object.fromEntries(allowed.map(key=>[key,caps[key]]))};
   }
   const result=await fetchImpl('https://api.openai.com/v1/responses',{
     method:'POST',signal:AbortSignal.timeout(finalizing?45000:30000),
     headers:{Authorization:'Bearer '+env.MYS_DIALOGUE_OPENAI_KEY,'Content-Type':'application/json'},
-    body:JSON.stringify({model:env.MYS_DIALOGUE_MODEL,store:false,instructions:(finalizing?finaleInstructions:instructions+guideInstructions)+christmasVoice+(revision?'\nReprends la rédaction UNIQUEMENT dans les champs demandés. Appuie-toi sur les sourcesConfiees, même si les autres pages sont déjà rédigées. Répare les pointsAReprendre, conserve les faits et laisse les autres pages telles quelles.':''),max_output_tokens:finalizing?2200:1250,
-      input:JSON.stringify({...data,...(finalizing?{current:Object.fromEntries(Object.entries(data.current).filter(([key])=>['audience',...finaleFields].includes(key)))}:{}),...revision}),text:{format:{type:'json_schema',name:'story_turn',strict:true,schema}}})
+    body:JSON.stringify({model:env.MYS_DIALOGUE_MODEL,store:false,instructions:prompt,max_output_tokens:finalizing?2200:1250,
+      input:JSON.stringify(input),text:{format:{type:'json_schema',name:'story_turn',strict:true,schema}}})
   });
   if(!result.ok&&env.APP_MODE==='test')console.info('RECETTE_REDACTION_NOEL',JSON.stringify({step:data.step,stage:'provider',status:result.status}));
   assert(result.ok,503,'Le guide est momentanément indisponible. Tes mots sont conservés à l’écran ; tu peux réessayer ou continuer à la main.');
@@ -502,11 +535,24 @@ async function recoverWriting(data,first,allowed,issuesFor,options){
   const issues=()=>issuesFor(result);
   const fieldsFor=problems=>[...new Set(problems.map(p=>allowed.find(key=>p.startsWith(key+' '))||target).filter(Boolean))];
   function diagnostic(stage,problems){
-    if(options.env.APP_MODE==='test'&&problems.length)console.info('RECETTE_REDACTION_NOEL',JSON.stringify({step:data.step,stage,fields:fieldsFor(problems),issues:problems.map(p=>p.split(' : ')[0])}));
+    if(options.env.APP_MODE!=='test'||!problems.length)return;
+    const fields=fieldsFor(problems);
+    const record={step:data.step,stage,fields,issues:problems.map(p=>p.split(' : ')[0])};
+    if(options.env.MYS_RECETTE_DIAGNOSTIC_NOEL==='true'){
+      const preview=value=>typeof value==='string'?Array.from(value).slice(0,800).join(''):'';
+      const textFields=['title','message','familyHeading','familyStory','decorHeading','decorStory','ending'];
+      record.propositions=Object.fromEntries(textFields.filter(key=>allowed.includes(key)&&typeof result.patch[key]==='string')
+        .map(key=>[key,preview(result.patch[key])]));
+      record.originaux=Object.fromEntries(fields.filter(key=>textFields.includes(key)&&(sources[key]||data.current[key]))
+        .map(key=>[key,preview(sources[key]||data.current[key])]));
+    }
+    console.info('RECETTE_REDACTION_NOEL',JSON.stringify(record));
   }
   async function repair(fields,problems){
     if(!fields.length)return;
-    const revision={champsAReprendre:fields,sourcesConfiees:{...sources,derniersMots:notes},propositionARevoir:Object.fromEntries(fields.map(key=>[key,result.patch[key]||data.current[key]||''])),pointsAReprendre:problems};
+    const sourcesConfiees={...sources,derniersMots:final?notes:[...notes,data.message]};
+    if(final&&!notes.length&&!Object.keys(sources).length)sourcesConfiees.texteInitial=data.current.message||data.current.ending||'';
+    const revision={champsAReprendre:fields,sourcesConfiees,pointsAReprendre:problems};
     try{
       const answer=await openaiTurn(data,options,revision);
       for(const field of fields)if(typeof answer?.patch?.[field]==='string'&&answer.patch[field].trim())result.patch[field]=answer.patch[field];
