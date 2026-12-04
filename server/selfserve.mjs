@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { addHistory, customerByEmail, many, one } from './db.mjs';
 import { assert, checked, cookies, dateValue, digest, emailAddress, integer, mac, privatePage, sameToken, token, uuid, validToken, value } from './common.mjs';
 import { limited, loginMail } from './auth.mjs';
+import { queueMail } from './mail.mjs';
 import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, post, submit } from './ui.mjs';
 
 import { templates } from './selfserve-catalogue.mjs';
@@ -60,7 +61,7 @@ async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl 
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl}),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-apercu">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-apercu"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const rawBrowser = (req) => cookies(req)[browserName(config)];
@@ -72,12 +73,28 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     res.cookie(browserName(config),fresh,{...cookieOptions(config),maxAge:30 * 86400000});
     return digest(fresh);
   };
+  const guestCookieName = id => (config.live?'__Host-mys_guest_':'mys_guest_')+id.replaceAll('-','');
+  const guestKey = (id,order) => mac(config.secret,`selfserve-guest-recovery:${id}:${order}`);
+  const guestKeyMatches = (row,key) => Boolean(row&&!row.owner_id&&row.paid_at&&row.current_order_id
+    &&sameToken(key,guestKey(row.id,row.current_order_id)));
+  const setGuestCookie = (res,id,key) => res.cookie(guestCookieName(id),key,{...cookieOptions(config),maxAge:365*86400000});
   function owned(tx,req,id,lock=false) {
+    id=uuid(id);
+    const recovery=cookies(req)[guestCookieName(id)];
+    if(validToken(recovery)) {
+      return one(tx,`select d.id,d.owner_id,d.browser_digest,d.claim_email,d.template,d.contents,d.revision,d.photo is not null as has_photo,d.venue_photo is not null as has_venue_photo,d.current_order_id,
+        o.payment_status,o.paid_at from selfserve_drafts d join orders o on o.id=d.current_order_id
+        where d.id=$1 and d.owner_id is null and o.paid_at is not null
+        ${lock?'for update of d':''}`,[id]).then(row=>guestKeyMatches(row,recovery)?row:ownedBrowser(tx,req,id,lock));
+    }
+    return ownedBrowser(tx,req,id,lock);
+  }
+  function ownedBrowser(tx,req,id,lock=false) {
     return one(tx,`select d.id,d.owner_id,d.browser_digest,d.claim_email,d.template,d.contents,d.revision,d.photo is not null as has_photo,d.venue_photo is not null as has_venue_photo,d.current_order_id,
       o.payment_status,o.paid_at from selfserve_drafts d left join orders o on o.id=d.current_order_id
       where d.id=$1 and (
       (d.owner_id is not null and d.owner_id=$2::uuid) or (d.owner_id is null and d.browser_digest=$3))
-      and (d.owner_id is not null or d.updated_at > now() - interval '30 days')
+      and (d.owner_id is not null or o.paid_at is not null or d.updated_at > now() - interval '30 days')
       ${lock?'for update of d':''}`,[uuid(id),req.user?.id || null,browserDigest(req)])
       .then(row=>assert(row,404,'Brouillon introuvable.'));
   }
@@ -90,6 +107,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     }
     return draft;
   }
+  const mediaRemoval=(slot,name,label,has)=>`<div data-mys-media-remove="${slot}"${has?'':' hidden'}>${check(label,name,false,has?'':'disabled')}</div>`;
   const festiveLetters=(c)=>'<details class="mys-studio-sections"><summary>Courrier du pôle Nord (facultatif)</summary>'
     +'<p>Pour les enfants, par exemple. Une lettre vide n’apparaîtra pas. Personnalisez uniquement ce que vous souhaitez partager avec les personnes qui recevront le lien.</p>'
     +area('Le mot des lutins farceurs','elvesNote',c.elvesNote,'maxlength="700" spellcheck="true" rows="4"')
@@ -111,13 +129,31 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   }
   async function getPurchase(draft) {
     if(!draft.current_order_id) return;
-    return one(db,`select p.public_key,p.expires_at,p.published_at,p.template,p.snapshot,o.payment_status from selfserve_purchases p
+    return one(db,`select p.public_key,p.expires_at,p.published_at,p.template,p.snapshot,o.payment_status,o.receipt_url from selfserve_purchases p
       join orders o on o.id=p.order_id where p.order_id=$1`,[draft.current_order_id]);
   }
   function showPrivate(res,title,body,user,slug,extras={}) {
     privatePage(res);
     res.type('html').send(shell(title,body,slug,{user,wide:true,...extras}));
   }
+  router.get('/creer/reprendre',async(req,res)=>{
+    showPrivate(res,'Retrouver ma création',panel('Reprendre avec mon code personnel',
+      '<p>Saisissez le code copié après votre règlement, pas le lien destiné aux invités.</p>'+
+      post('/creer/reprendre',field('Votre code personnel','code','','text','required maxlength="80" autocomplete="off"')+submit('Retrouver ma création'))),req.user);
+  });
+  router.post('/creer/reprendre',async(req,res)=>{
+    await limited(db,req,config,'selfserve_guest_recover',12,3600);
+    const code=typeof req.body.code==='string'?req.body.code.trim():'';
+    const match=/^([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/.exec(code);
+    const invalid='Code de reprise invalide ou commande non réglée.';
+    assert(match,404,invalid);
+    const [,id,key]=match;
+    const row=await one(db,`select d.id,d.owner_id,d.current_order_id,o.paid_at from selfserve_drafts d
+      join orders o on o.id=d.current_order_id where d.id=$1 and d.owner_id is null`,[id]);
+    assert(guestKeyMatches(row,key),404,invalid);
+    setGuestCookie(res,id,key);
+    res.redirect(303,pathTo(id));
+  });
   router.get('/creer/',async(req,res)=>{
     const mine=await many(db,`select id,template,contents from selfserve_drafts
       where owner_id=$1::uuid or (owner_id is null and browser_digest=$2 and updated_at>now()-interval '30 days')
@@ -131,7 +167,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const drafts=mine.length?panel('Reprendre une création',`<ul class="px-list">${mine.map(d=>`<li>${btn(d.contents.title||info(d).name,pathTo(d.id),true)}</li>`).join('')}</ul>`):'';
     assert(config.selfserveEnabled||mine.length,404,'Le studio autonome n’est pas encore ouvert.');
     showPrivate(res,config.selfserveEnabled?'Créez gratuitement, publiez quand vous êtes prêt':'Reprenez une création',
-      config.selfserveEnabled?`<div class="px-card-grid">${catalog}</div>${drafts}`:drafts,req.user);
+      config.selfserveEnabled?`<div class="px-card-grid">${catalog}</div>${drafts}<p><a href="/creer/reprendre">Reprendre avec mon code personnel</a></p>`:drafts,req.user);
   });
   router.get('/creer/modeles/:slug',async(req,res)=>{
     assert(config.selfserveEnabled,404,'Le studio autonome n’est pas encore ouvert.');
@@ -161,6 +197,14 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const t=info(d), p=await getPurchase(d), path=pathTo(d.id);
     const preview=btn('Voir mon aperçu privé',`${path}/apercu`,true);
     if(d.paid_at) {
+      const guest=d.owner_id===null;
+      const key=guest?guestKey(d.id,d.current_order_id):null;
+      if(guest) setGuestCookie(res,d.id,key);
+      const help=guest?panel('Gardez la main sur votre création',
+        `<p>Pour revenir sur un autre appareil, copiez ce code personnel. Il est différent du lien à partager. Ne le communiquez pas à vos invités.</p>
+         <label class="px-field"><span>Votre code personnel de reprise</span><input type="text" readonly value="${e(d.id+'.'+key)}" data-mys-recovery-code></label>
+         <div class="button-row"><button type="button" class="button button--ghost" data-mys-copy-recovery hidden>Copier mon code personnel</button>${btn('Reprendre avec un code','/creer/reprendre',true)}
+         ${p?.receipt_url?btn('Voir le reçu Stripe',p.receipt_url,true):''}${btn('Demander une rétractation',path+'/retractation',true)}</div><p role="status" data-mys-recovery-status></p>`):'';
       const live=p?.public_key&&new Date(p.expires_at)>new Date();
       const publicUrl=live?`${config.origin}${publicTo(p.public_key)}`:'';
       showPrivate(res,t.name,panel(live?'Votre création est publiée':'Votre création n’est pas en ligne',live
@@ -174,7 +218,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
             <p class="px-quiet" role="status" data-mys-share-status></p>
           </div></div>
           <details class="mys-unpublish"><summary>Gérer la publication</summary>${post(`${path}/depublier`,submit('Dépublier la création',true))}</details>`
-        : '<p>La publication est expirée, désactivée ou remboursée.</p>')+preview+' '+btn('Voir ma commande',`/espace/commandes/${d.current_order_id}`,true),req.user,d.template);
+        : '<p>La publication est expirée, désactivée ou remboursée.</p>')+preview+' '+(guest?help:btn('Voir ma commande',`/espace/commandes/${d.current_order_id}`,true)),req.user,d.template);
       return;
     }
     const c=d.contents;
@@ -186,14 +230,14 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +field('Date (facultative)','date',c.date,'date')
       +field('Lieu (facultatif)','location',c.location,'text','maxlength="110"')
       +`<label class="px-field"><span>${t.category==='mariage'?'Vous deux ❤️':'Votre photo de famille ou de vos proches'} (facultative)</span><small>${t.category==='mariage'?'Préférez un portrait de vous deux avec les visages près du centre.': 'Une photo que vous aimez : autour du sapin, à table, ou un souvenir de l’année. Choisissez une image que vous avez le droit de partager.'} 5 Mo maximum.</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>`
-      +(d.has_photo?check('Retirer la photo actuelle','retirer_photo'):'')
+      +mediaRemoval('photo','retirer_photo','Retirer la photo actuelle',d.has_photo)
       +(t.category==='mariage'?'<label class="px-field"><span>Le lieu de la cérémonie (facultatif)</span><small>Église, mairie ou domaine : une photo horizontale avec le lieu bien visible. 5 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp"></label>'
-        +(d.has_venue_photo?check('Retirer la photo du lieu','retirer_venue_photo'):''):
+        +mediaRemoval('venue_photo','retirer_venue_photo','Retirer la photo du lieu',d.has_venue_photo):
         '<details class="mys-studio-sections" open><summary>Votre Noël en deux souvenirs (facultatif)</summary>'
          +field('Titre du premier chapitre (facultatif)','familyHeading',c.familyHeading,'text','maxlength="64" placeholder="Ceux qui comptent"')
         +area('Un souvenir avec vos proches','familyStory',c.familyStory,'maxlength="600" spellcheck="true" rows="4" placeholder="Le petit moment qu’on n’a pas envie d’oublier…"')
         +'<label class="px-field"><span>Votre décor de Noël (facultatif)</span><small>Sapin, table, lumières de la maison ou une décoration qui a une histoire. 5 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp"></label>'
-        +(d.has_venue_photo?check('Retirer la photo des décorations','retirer_venue_photo'):'')
+        +mediaRemoval('venue_photo','retirer_venue_photo','Retirer la photo des décorations',d.has_venue_photo)
         +area('Un mot sur votre décor','decorStory',c.decorStory,'maxlength="550" spellcheck="true" rows="4" placeholder="La tradition derrière cette photo, si vous le souhaitez… "')
         +'</details>'+festiveLetters(c))
       +(t.category==='mariage'?'<details class="mys-studio-sections" open><summary>Chapitres de votre invitation (facultatifs)</summary>'
@@ -203,15 +247,15 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         +field('Adresse pour l’itinéraire','address',c.address,'text','maxlength="220"')
         +area('Infos pratiques, accès, tenue…','details',c.details,'maxlength="1200" rows="4"')
         +'</details>':'')
-      +'<p class="px-quiet" data-mys-save-status role="status">Le texte est enregistré pendant que vous écrivez. La photo est enregistrée avec le bouton ci-dessous.</p>'
+      +'<p class="px-quiet" data-mys-save-status role="status">Le texte, les photos et les chapitres se mettent à jour dans l’aperçu après l’enregistrement.</p>'
       +submit('Enregistrer et voir mon aperçu'),'enctype="multipart/form-data" data-mys-draft-form');
-    const paymentWaiting=locked && req.query.paiement==='confirmation' && d.owner_id===req.user?.id;
+    const paymentWaiting=locked && req.query.paiement==='confirmation';
     const editPanel=panel('Votre brouillon est privé',`<p>${e(euro(t.amount))} TTC uniquement au moment de publier. Aucun paiement demandé pour créer ou prévisualiser.</p>
       ${paymentWaiting?`<p role="status" data-mys-payment-poll="${path}/paiement-etat">Vérification du paiement… Votre lien et votre QR code apparaîtront après confirmation de Stripe.</p><p>${btn('Actualiser',path+'?paiement=confirmation',true)}</p>${post(path+'/verifier-paiement',submit('Vérifier auprès de Stripe',true))}`:''}
-      ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours.</p>':edit}<p>${preview}</p>
+      ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours.</p>':'<p class="mys-mobile-preview-link"><a href="#mys-studio-preview">Voir l’aperçu en direct ↓</a></p>'+edit}<p>${preview}</p>
       ${locked&&!paymentWaiting?post(`${path}/annuler`,submit('Annuler cette tentative',true)):''}`);
     const draftPhoto=d.has_photo?`${path}/photo.webp`:null;
-    const side=locked?'':`<aside class="mys-studio-side" aria-label="Aperçu de votre création"><h2>Aperçu privé</h2><p>Le filigrane disparaît à la publication.</p>
+    const side=locked?'':`<aside id="mys-studio-preview" tabindex="-1" class="mys-studio-side" aria-label="Aperçu de votre création"><h2>Aperçu privé</h2><p>Le filigrane disparaît à la publication.</p>
       <div class="mys-studio-side__preview" data-mys-studio-preview>${await renderPreview(d.template,c,draftPhoto,true,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null)}</div></aside>`;
     showPrivate(res,`Votre création · ${t.name}`,`<div class="mys-creation-stage">${editPanel}${side}</div>`,req.user,d.template);
   });
@@ -235,7 +279,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       return {id:d.id,revision:d.revision+1,template:d.template,contents,
         hasPhoto:!!photo||(d.has_photo&&!removePhoto),hasVenuePhoto:!!venuePhoto||(d.has_venue_photo&&!removeVenue)};
     });
-    if(req.get('x-studio')==='1') return res.json({revision:saved.revision,html:await renderPreview(saved.template,saved.contents,saved.hasPhoto?`${pathTo(saved.id)}/photo.webp`:null,true,saved.hasVenuePhoto?`${pathTo(saved.id)}/${photoTwoName(saved.template)}`:null)});
+    if(req.get('x-studio')==='1') return res.json({revision:saved.revision,hasPhoto:saved.hasPhoto,hasVenuePhoto:saved.hasVenuePhoto,html:await renderPreview(saved.template,saved.contents,saved.hasPhoto?`${pathTo(saved.id)}/photo.webp`:null,true,saved.hasVenuePhoto?`${pathTo(saved.id)}/${photoTwoName(saved.template)}`:null)});
     res.redirect(303,`${pathTo(saved.id)}/apercu`);
   });
   router.get(`${route}/apercu`,async(req,res)=>{
@@ -245,17 +289,14 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null);
     let proceed='';
     if(!d.paid_at&&c.title) {
-      if(d.owner_id&&config.publicCheckout&&config.selfserveEnabled) {
+      if(config.publicCheckout&&config.selfserveEnabled) {
         const months=await monthsFor(db);
         proceed=post(`${path}/payer`,hidden('validation',stamped(d,months))+
           `<p>Publication pendant ${months} mois · ${e(euro(t.amount))} TTC.</p>`+
+          (!d.owner_id?field('Votre e-mail pour la confirmation','email','','email','required maxlength="254" autocomplete="email"')+
+          '<p>Aucun compte ni lien de connexion. Vérifiez votre adresse : après Stripe, le lien et le QR code s’affichent ici et vous sont aussi envoyés par e-mail.</p>':'')+
           check('J’ai validé l’aperçu et j’accepte les <a href="/cgv.html" target="_blank" rel="noopener">conditions générales de vente</a>.','terms',false,'required')+
           submit(`Payer ${euro(t.amount)} TTC et publier`));
-      } else if(!d.owner_id&&req.user) {
-        proceed=post(`${path}/rattacher`,submit('Rattacher à mon compte'));
-      } else if(!d.owner_id) {
-        proceed=post(`${path}/identification`,field('Votre adresse e-mail','email','','email','required maxlength="254" autocomplete="email"')+
-          submit('Valider et recevoir mon lien de connexion'));
       } else {
         proceed='<p>Le paiement est fermé dans cet environnement. Votre brouillon reste disponible.</p>';
       }
@@ -287,55 +328,80 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     });
     res.redirect(303,`${pathTo(id)}/apercu`);
   });
-  router.post(`${route}/payer`,auth.require,async(req,res)=>{
+  router.post(`${route}/payer`,async(req,res)=>{
     assert(config.publicCheckout&&config.selfserveEnabled,503,'Le paiement est temporairement indisponible.');
     assert(checked(req.body.terms),400,'Validez l’aperçu et les conditions générales.');
-    await limited(db,req,config,'selfserve_checkout',16,3600,req.user.id);
+    await owned(db,req,req.params.id);
+    await limited(db,req,config,'selfserve_checkout',16,3600);
     const order=await db.transaction(async(tx)=>{
       const d=await owned(tx,req,req.params.id,true);
-      assert(d.owner_id===req.user.id && !d.paid_at,409,'Connectez-vous avec le compte qui détient cette création.');
+      assert(!d.paid_at,409,'Cette création est déjà payée.');
       const months=await monthsFor(tx), t=info(d);
       assert(d.contents.title&&sameToken(req.body.validation,stamped(d,months)),409,'Votre aperçu ou son tarif a changé. Vérifiez-le avant de payer.');
       if(d.current_order_id&&d.payment_status==='pending') return one(tx,'select * from orders where id=$1',[d.current_order_id]);
+      const email=d.owner_id?req.user.email:emailAddress(req.body.email);
+      const customer=d.owner_id?req.user:await customerByEmail(tx,`studio-guest-${d.id}@makeyourstory.invalid`);
       const created=await one(tx,`insert into orders(customer_id,product_id,product_name,category,amount,buyer_email,client_name,source,
         terms_version,terms_accepted_at,checkout_key,publication_months) values($1,$2,$3,$4,$5,$6,$7,'checkout',$8,now(),$9,$10) returning *`,
-        [req.user.id,t.product,t.name,t.category,t.amount,req.user.email,d.contents.signature||req.user.email,config.termsVersion,randomUUID(),months]);
+        [customer.id,t.product,t.name,t.category,t.amount,email,d.contents.signature||email,config.termsVersion,randomUUID(),months]);
       await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
         select $1,id,contents,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id]);
-      await tx.query('update selfserve_drafts set current_order_id=$2,updated_at=now() where id=$1',[d.id,created.id]);
+      await tx.query('update selfserve_drafts set current_order_id=$2,claim_email=null,updated_at=now() where id=$1',[d.id,created.id]);
       await addHistory(tx,created.id,'checkout','Aperçu privé validé avant ouverture de Stripe');
       return created;
     });
+    if(validToken(rawBrowser(req)))res.cookie(browserName(config),rawBrowser(req),{...cookieOptions(config),maxAge:30*86400000});
     res.redirect(303,await stripe.begin(order));
   });
-  router.post(`${route}/annuler`,auth.require,async(req,res)=>{
+  router.post(`${route}/annuler`,async(req,res)=>{
     const d=await owned(db,req,req.params.id);
-    assert(d.owner_id===req.user.id && !d.paid_at && d.current_order_id,409,'Aucune tentative ouverte.');
+    assert(!d.paid_at && d.current_order_id,409,'Aucune tentative ouverte.');
     await stripe.abandon(assert(await one(db,'select * from orders where id=$1',[d.current_order_id]),404,'Tentative introuvable.'));
     res.redirect(303,pathTo(d.id));
   });
-  router.post(`${route}/verifier-paiement`,auth.require,async(req,res)=>{
+  router.post(`${route}/verifier-paiement`,async(req,res)=>{
     const d=await owned(db,req,req.params.id);
-    assert(d.owner_id===req.user.id && d.current_order_id,404,'Création introuvable.');
-    await limited(db,req,config,'selfserve_verif_stripe',5,60,req.user.id);
-    await stripe.verifySelfserve(d.current_order_id,req.user.id);
+    assert(d.current_order_id,404,'Création introuvable.');
+    await limited(db,req,config,'selfserve_verif_stripe',5,60,d.id);
+    await stripe.verifySelfserve(d.current_order_id,d.id);
     res.redirect(303,pathTo(d.id)+'?paiement=confirmation');
   });
-  router.get(`${route}/paiement-etat`,auth.require,async(req,res)=>{
+  router.get(`${route}/paiement-etat`,async(req,res)=>{
     const d=await owned(db,req,req.params.id);
-    assert(d.owner_id===req.user.id,404,'Création introuvable.');
     privatePage(res);
     res.json({state:d.paid_at?'paid':d.payment_status==='pending'?'pending':'stopped'});
   });
-  router.post(`${route}/depublier`,auth.require,async(req,res)=>{
+  router.get(`${route}/retractation`,async(req,res)=>{
     const d=await owned(db,req,req.params.id);
-    assert(d.owner_id===req.user.id&&d.paid_at,404,'Création introuvable.');
+    assert(d.paid_at,404,'Création introuvable.');
+    showPrivate(res,'Demander une rétractation',panel('Demander une rétractation',
+      '<p>La demande concerne la création que vous avez réglée. Un accusé de réception vous sera adressé à l’e-mail du règlement.</p>'+
+      post(pathTo(d.id)+'/retractation',submit('Confirmer ma rétractation'))),req.user,d.template);
+  });
+  router.post(`${route}/retractation`,async(req,res)=>{
+    const draft=await owned(db,req,req.params.id);
+    assert(draft.paid_at,404,'Création introuvable.');
+    await limited(db,req,config,'selfserve_withdrawal',5,3600,draft.id);
+    await db.transaction(async(tx)=>{
+      const d=await owned(tx,req,draft.id,true);
+      assert(d.paid_at,404,'Création introuvable.');
+      const order=assert(await one(tx,'select id,buyer_email from orders where id=$1 for update',[d.current_order_id]),404,'Commande introuvable.');
+      if(await one(tx,"select id from timeline where order_id=$1 and kind='withdrawal'",[order.id]))return;
+      await addHistory(tx,order.id,'withdrawal','Demande de rétractation enregistrée');
+      await queueMail(tx,order.buyer_email,'withdrawal',{title:'Rétractation MakeYourStory reçue',message:`Votre demande de rétractation pour la commande ${order.id} est enregistrée.`},order.id,`withdrawal.${order.id}`);
+      await queueMail(tx,config.adminNotify,'withdrawal_internal',{title:'Rétractation MakeYourStory',message:'Une demande de rétractation doit être traitée.',link:`${config.origin}/admin/commandes/${order.id}`},order.id,`withdrawal-admin.${order.id}`);
+    });
+    privatePage(res);
+    showPrivate(res,'Demande de rétractation enregistrée',panel('Demande enregistrée',btn('Revenir à ma création',pathTo(draft.id),true)),req.user,draft.template);
+  });
+  router.post(`${route}/depublier`,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    assert(d.paid_at,404,'Création introuvable.');
     await db.query('update selfserve_purchases set public_key=null where order_id=$1',[d.current_order_id]);
     res.redirect(303,pathTo(d.id));
   });
-  router.get(`${route}/qr.png`,auth.require,async(req,res)=>{
+  router.get(`${route}/qr.png`,async(req,res)=>{
     const d=await owned(db,req,req.params.id);
-    assert(d.owner_id===req.user.id,404,'Création introuvable.');
     const purchase=await getPurchase(d);
     const p=await livePurchase(purchase?.public_key);
     privatePage(res);

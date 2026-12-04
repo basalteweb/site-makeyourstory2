@@ -36,15 +36,12 @@ try {
   assert.match(draft,/^\/creer\/brouillons\/[0-9a-f-]{36}$/);
   await status(await request(draft+'/enregistrer',{title:personal,message:'Carte de vérification',revision:'0'}),303);
   assert.match(await (await status(await request(draft+'/apercu'),200)).text(),new RegExp(personal));
-  await status(await request(draft+'/identification',{email}),200);
-  const msg=await one(db,"select content from notifications where recipient=$1 and kind='login'",[email]);
-  const token=new URL(msg.content.link).hash.slice(1);
-  assert.equal((await status(await request('/espace/ouvrir',{token}),303)).headers.get('location'),draft+'/apercu');
   const html=await (await status(await request(draft+'/apercu'),200)).text();
   assert.ok(html.includes(euro(t.amount)), 'Le prix affiché doit correspondre au catalogue.');
+  assert.match(html,/Aucun compte ni lien de connexion/);
   const stamp=html.match(/name="validation" value="([^"]+)"/)?.[1];
   assert.ok(stamp);
-  const pay=await status(await request(draft+'/payer',{terms:'on',validation:stamp}),303);
+  const pay=await status(await request(draft+'/payer',{terms:'on',validation:stamp,email}),303);
   const location=new URL(pay.headers.get('location'));
   assert.equal(location.origin,'https://checkout.stripe.com');
   const order=await one(db,'select o.stripe_session_id from selfserve_drafts d join orders o on o.id=d.current_order_id where d.id=$1',[draft.split('/').pop()]);
@@ -56,6 +53,8 @@ try {
   assert.equal(session.payment_status,'unpaid');
   assert.equal(session.amount_total,t.amount);
   assert.equal(session.currency,'eur');
+  assert.equal(session.customer_email,email);
+  assert.equal(await one(db,"select id from notifications where recipient=$1 and kind='login'",[email]),undefined);
   await status(await request(draft+'/annuler',{}),303);
   assert.equal((await stripe.checkout.sessions.retrieve(stripeSession)).status,'expired');
   stripeSession=null;

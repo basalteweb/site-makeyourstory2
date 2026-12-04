@@ -38,7 +38,7 @@ const eyebrow=text=>`<p class="sv-eyebrow">${e(text)}</p>`;
 const stepData=[
   ['Choisissez un modèle','Ouvrez une démonstration. Sélectionnez l’univers qui ressemble à votre événement.'],
   ['Ajoutez vos mots et vos photos','Personnalisez à votre rythme sur téléphone ou ordinateur. Votre brouillon et son aperçu restent privés.'],
-  ['Vérifiez, puis publiez','Identifiez-vous par lien e-mail sans mot de passe. Payez uniquement si l’aperçu vous plaît. Après confirmation Stripe, retrouvez le lien et le QR code sur le même écran.']
+  ['Vérifiez, puis publiez','Pas de compte à créer ni de lien de connexion à ouvrir. Payez uniquement si l’aperçu vous plaît. Après Stripe, le lien et le QR code s’affichent sur le site.']
 ];
 function steps() {
   return `<ol class="sv-steps">${stepData.map(([title,text],i)=>`<li><span>0${i+1}</span><h3>${e(title)}</h3><p>${e(text)}</p></li>`).join('')}</ol>`;
@@ -71,7 +71,7 @@ const home=()=>`<section class="sv-home-hero">
 function faq(months) {
   const questions=[
     ['Puis-je essayer avant de payer ?','Oui. Choisissez votre modèle, modifiez les textes, ajoutez vos photos et regardez la création complète. Le paiement sert à publier la version que vous avez validée.'],
-    ['Faut-il créer un compte ?', 'Pas de mot de passe à créer. Avant de payer, indiquez votre adresse e-mail et ouvrez le lien de connexion reçu pour retrouver votre brouillon. Vos invités n’ont pas besoin de compte.'],
+    ['Faut-il créer un compte ?', 'Non. Aucun compte ni lien de connexion. Après paiement, le lien et le QR sont affichés et envoyés à l’adresse indiquée avec la confirmation. Si vous changez d’appareil, utilisez le code personnel de reprise fourni sur le site. Les invités n’ont besoin ni de compte ni d’e-mail.'],
     ['Quelles photos puis-je ajouter ?', 'Les photos JPG, PNG ou WebP sont acceptées jusqu’à 5 Mo chacune. Le modèle mariage propose un espace pour votre portrait à deux et un autre pour le lieu. Pour les fêtes, deux emplacements sont prévus : la famille et les décorations. Les photos sont facultatives.'],
     ['Comment partager le résultat ?', 'Une fois le paiement confirmé, ouvrez, copiez ou partagez le lien. Le QR code s’affiche au même endroit et peut être téléchargé. Toute personne à qui vous transmettez le lien peut le consulter.'],
     ['Combien de temps mon lien fonctionne-t-il ?', `La durée actuellement proposée est de ${months} mois après publication. Vérifiez la durée exacte rappelée sur votre aperçu avant de payer.`],

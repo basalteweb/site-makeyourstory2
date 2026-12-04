@@ -17,11 +17,12 @@
 .mf-frame span:nth-child(2){top:-1px;right:-1px;border-width:1px 1px 0 0}
 .mf-frame span:nth-child(3){bottom:-1px;right:-1px;border-width:0 1px 1px 0}
 .mf-frame span:nth-child(4){bottom:-1px;left:-1px;border-width:0 0 1px 1px}
-.mf-copy{position:relative;width:min(100%,740px);min-width:0;margin-inline:auto;z-index:1}
+.mf-copy{position:relative;width:min(100%,740px);min-width:0;margin-inline:auto;z-index:1;text-align:center}
 .mf-copy :is(h1,p){overflow-wrap:anywhere}
 .mf-seal{width:clamp(54px,8cqw,82px);height:auto;display:block;margin:0 auto 15px;color:var(--mf-gold);filter:drop-shadow(0 0 16px #f4c67869)}
 .mf-seal-art{display:block;width:100%;height:auto}
 .mf-kicker{color:#f3d9a1;font:650 clamp(9px,1.3cqw,12px)/1.5 system-ui,sans-serif;letter-spacing:.24em;text-transform:uppercase;margin:0 0 20px}
+.mf-copy .mf-kicker{margin:0 0 20px}
 .mf-title{
   color:var(--mf-ivory);font:400 clamp(42px,8.3cqw,120px)/.92 Georgia,'Times New Roman',serif;
   letter-spacing:-.061em;text-wrap:balance;margin:0 auto;text-shadow:0 4px 28px #06120ec9,0 1px 4px #06120e
@@ -29,10 +30,10 @@
 .mf-rule{display:flex;align-items:center;justify-content:center;gap:14px;color:var(--mf-gold);margin:24px 0 20px;font-size:12px}
 .mf-rule::before,.mf-rule::after{content:'';width:clamp(22px,6cqw,62px);height:1px;background:linear-gradient(90deg,transparent,#e9c990ac)}
 .mf-rule::after{transform:rotate(180deg)}
-.mf-message{margin:0 auto;color:#fff4e1;font-size:clamp(17px,2cqw,24px);max-width:35ch;white-space:pre-wrap;text-wrap:pretty;text-shadow:0 2px 9px #0a1914}
+.mf-copy .mf-message{margin:0 auto;text-align:center;color:#fff4e1;font-size:clamp(17px,2cqw,24px);max-width:35ch;white-space:pre-wrap;text-wrap:pretty;text-shadow:0 2px 9px #0a1914}
 .mf-practical{display:flex;flex-wrap:wrap;justify-content:center;gap:7px 17px;margin-top:22px;color:var(--mf-gold);font:600 13px/1.5 system-ui,sans-serif}
 .mf-practical p{margin:0}
-.mf-signature{margin:25px auto 0;color:#f0d7a7;font-size:clamp(18px,2.7cqw,26px);font-style:italic;white-space:pre-wrap}
+.mf-copy .mf-signature{margin:25px auto 0;text-align:center;color:#f0d7a7;font-size:clamp(18px,2.7cqw,26px);font-style:italic;white-space:pre-wrap}
 .mf-with-photo .mf-hero{grid-template-columns:minmax(0,1.12fr) minmax(0,.78fr);gap:clamp(28px,4cqw,80px);padding-inline:clamp(30px,8cqw,125px)}
 .mf-with-photo .mf-title{font-size:clamp(40px,6.4cqw,94px)}
 .mf-photo{
@@ -52,7 +53,7 @@
 @container(max-width:650px){
  .mf-hero{min-height:clamp(610px,92svh,738px);padding:56px clamp(25px,7cqw,46px) 57px;
   background-image:radial-gradient(ellipse at 50% 49%,#081d1892 0%,#091e1955 47%,transparent 80%),linear-gradient(0deg,#0b211b 0%,transparent 13%),url("/assets/mys-fetes-decor-mobile.webp?v=20261204-hiver")}
- .mf-kicker{margin-bottom:17px}
+ .mf-copy .mf-kicker{margin-bottom:17px}
  .mf-title{font-size:clamp(43px,11.1cqw,75px)}
  .mf-with-photo .mf-hero{grid-template-columns:1fr;padding-inline:clamp(25px,7cqw,40px);gap:36px}
  .mf-with-photo .mf-title{font-size:clamp(43px,11.1cqw,75px)}

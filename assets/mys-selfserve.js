@@ -1,79 +1,189 @@
 'use strict';
+const weddingRevealObservers=new WeakMap();
 const form=document.querySelector('[data-mys-draft-form]');
 if(form){
   const revision=form.elements.revision;
   const status=form.querySelector('[data-mys-save-status]');
-  let timer=0, inflight=null, dirty=false, submitting=false;
-  async function autosave(){
-    if(submitting||!dirty||!form.checkValidity()) return;
-    if(inflight) return;
+  const side=document.querySelector('[data-mys-studio-preview]');
+  const action=new URL(form.action);
+  const draftPath=action.pathname.replace(/\/enregistrer\/?$/,'');
+  const slots=[
+    {name:'photo',remove:'retirer_photo',assets:['photo.webp'],flag:'hasPhoto'},
+    {name:'venue_photo',remove:'retirer_venue_photo',assets:['lieu.webp','decor.webp'],flag:'hasVenuePhoto'}
+  ].map(slot=>({...slot,file:form.elements.namedItem(slot.name),epoch:0,version:revision.value}));
+  let timer=0, inflight=null, change=0, synced=0, submitting=false;
+  const say=text=>{if(status)status.textContent=text;};
+  say('Le texte et les photos s’enregistrent automatiquement.');
+
+  function removal(slot){return form.elements.namedItem(slot.remove);}
+  function setRemovalAvailable(slot,available){
+    const remove=removal(slot);
+    if(!remove||typeof available!=='boolean')return;
+    remove.disabled=!available;
+    const label=remove.closest('[data-mys-media-remove]')||remove.closest('label');
+    if(label) label.hidden=!available;
+  }
+  function refreshPreview(html){
+    if(!side||typeof html!=='string')return;
+    const content=document.createElement('template');
+    content.innerHTML=html; // Server-rendered, escaped HTML from our draft endpoint.
+    for(const image of content.content.querySelectorAll('img[src]')){
+      let url;
+      try{ url=new URL(image.getAttribute('src'),location.href); }catch{ continue; }
+      if(url.origin!==location.origin)continue;
+      const slot=slots.find(item=>item.assets.some(file=>url.pathname===draftPath+'/'+file));
+      if(slot){
+        url.searchParams.set('v',slot.version);
+        image.setAttribute('src',url.pathname+url.search);
+      }
+    }
+    const previous=side.scrollTop;
+    for(const wedding of side.querySelectorAll('.mys-eternite--story'))weddingRevealObservers.get(wedding)?.disconnect();
+    side.replaceChildren(content.content);
+    side.scrollTop=previous;
+    enhanceWeddings(side);
+  }
+  function queue(ms=900){
+    clearTimeout(timer);
+    timer=setTimeout(()=>startSave(),ms);
+  }
+  function startSave(manual=false){
+    if(inflight)return inflight;
+    if((submitting&&!manual)||(!manual&&change===synced))return;
+    if(!form.checkValidity()){
+      if(manual)form.reportValidity();
+      else say('Complétez les champs requis pour enregistrer vos changements.');
+      return;
+    }
+    const captured=change;
     const payload=new FormData(form);
-    payload.delete('photo');
-    payload.delete('retirer_photo');
-    payload.delete('venue_photo');
-    payload.delete('retirer_venue_photo');
-    dirty=false;
+    const media=slots.map(slot=>{
+      const file=slot.file?.files?.[0];
+      const remove=removal(slot);
+      const removed=Boolean(remove?.checked&&!remove.disabled&&!file);
+      if(!file)payload.delete(slot.name);
+      if(!removed)payload.delete(slot.remove);
+      else remove.disabled=true;
+      return {slot,file,removed,epoch:slot.epoch};
+    });
+    let failed=false;
     inflight=(async()=>{
       try{
-        status.textContent='Enregistrement du texte…';
-        const response=await fetch(form.action,{method:'POST',body:payload,headers:{'X-Studio':'1'},credentials:'same-origin'});
+        say(media.some(state=>state.file||state.removed)?'Mise à jour des photos et de l’aperçu…':'Enregistrement du brouillon…');
+        const response=await fetch(action.href,{method:'POST',body:payload,headers:{'X-Studio':'1'},credentials:'same-origin'});
         const data=await response.json();
-        if(!response.ok||!Number.isInteger(data.revision)) throw new Error('Brouillon non enregistré');
+        if(!response.ok||!Number.isInteger(data.revision))throw new Error(data.error||'Brouillon non enregistré.');
         revision.value=String(data.revision);
-        const side=document.querySelector('[data-mys-studio-preview]');
-        if(side&&typeof data.html==='string') side.innerHTML=data.html;
-        status.textContent='Texte enregistré. Utilisez le bouton ci-dessous pour enregistrer la photo et revoir l’aperçu.';
-      }catch{
-        status.textContent='Enregistrement automatique non confirmé. Utilisez le bouton avant de quitter.';
+        synced=captured;
+        for(const {slot,file,removed,epoch} of media){
+          if(file||removed)slot.version=revision.value;
+          // A later selection or removal must survive this older response.
+          if(slot.epoch===epoch){
+            if(file&&slot.file?.files?.[0]===file)slot.file.value='';
+            const remove=removal(slot);
+            if(remove&&(file||removed))remove.checked=false;
+            setRemovalAvailable(slot,data[slot.flag]);
+          }
+        }
+        // Do not show earlier text/photos when a later edit is already queued.
+        if(change===captured)refreshPreview(data.html);
+        say(change===captured?'Brouillon et aperçu à jour.':'Enregistrement des modifications suivantes…');
+        return true;
+      }catch(error){
+        failed=true;
+        for(const {slot,removed,epoch} of media){
+          if(removed&&slot.epoch===epoch)setRemovalAvailable(slot,true);
+        }
+        say(error instanceof SyntaxError
+          ? 'Enregistrement non confirmé. Réessayez avant de quitter.'
+          : (error?.message==='Failed to fetch'?'Connexion interrompue. Réessayez avant de quitter.':error.message));
+        return false;
       }finally{
         inflight=null;
-        if(dirty&&!submitting) timer=setTimeout(autosave,1000);
+        if(!submitting&&change>captured)queue(200);
+        // Never retry the same rejected request in a loop.
+        if(failed&&change===captured)clearTimeout(timer);
       }
     })();
+    return inflight;
   }
+
   form.addEventListener('input',event=>{
-    if(!['title','message','signature','date','location','story','program','address','details'].includes(event.target.name))return;
-    dirty=true; clearTimeout(timer); timer=setTimeout(autosave,1100);
+    const element=event.target;
+    if(!element.name||element.name==='revision'||slots.some(slot=>[slot.name,slot.remove].includes(element.name)))return;
+    change++;
+    queue();
+  });
+  form.addEventListener('change',event=>{
+    const slot=slots.find(item=>event.target===item.file||event.target.name===item.remove);
+    if(!slot)return;
+    const remove=removal(slot);
+    if(event.target===slot.file){
+      if(slot.file?.files?.[0]&&remove)remove.checked=false;
+    }else if(remove?.checked&&slot.file){
+      slot.file.value='';
+    }
+    slot.epoch++;
+    change++;
+    queue(180);
+  });
+  form.addEventListener('reset',event=>{
+    // Native reset would also reset the optimistic revision to its initial value.
+    // Reopen the last saved state rather than treating initial fields as new edits.
+    event.preventDefault();
+    if(submitting)return;
+    submitting=true;
+    clearTimeout(timer);
+    Promise.resolve(inflight).then(()=>location.reload());
   });
   form.addEventListener('submit',async(event)=>{
-    if(submitting) return;
     event.preventDefault();
+    if(submitting)return;
     submitting=true;
     clearTimeout(timer);
     await inflight;
-    if(form.checkValidity()) HTMLFormElement.prototype.submit.call(form);
-    else submitting=false;
+    const saved=await startSave(true);
+    if(saved&&synced===change){
+      location.assign(draftPath+'/apercu');
+      return;
+    }
+    submitting=false;
+    if(saved&&synced!==change)queue(180);
   });
 }
 
 // An optional, progressively enhanced entrance. Native anchor still works
 // with reduced motion, disabled JavaScript, or a modifier-click.
-const wedding=document.querySelector('.mys-eternite--story');
-if(wedding&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-  const opener=wedding.querySelector('[data-eternite-open]');
-  const journey=wedding.querySelector('#eternite-suite');
-  if(opener&&journey) opener.addEventListener('click',event=>{
-    if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0) return;
-    event.preventDefault();
-    if(wedding.classList.contains('mys-eternite--opening')) return;
-    wedding.classList.add('mys-eternite--opening');
-    history.replaceState(history.state,'','#eternite-suite');
-    setTimeout(()=>{
-      journey.focus({preventScroll:true});
-      journey.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
-    },340);
-    setTimeout(()=>wedding.classList.remove('mys-eternite--opening'),1080);
-  });
-  if('IntersectionObserver' in window) {
-    const observer=new IntersectionObserver(entries=>{
-      for(const entry of entries) if(entry.isIntersecting){
-        entry.target.classList.add('mys-eternite--arrived');
-        observer.unobserve(entry.target);
-      }
-    },{threshold:.18});
-    wedding.querySelectorAll('[data-eternite-reveal]').forEach(chapter=>observer.observe(chapter));
+function enhanceWeddings(scope){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  for(const wedding of scope.querySelectorAll('.mys-eternite--story')){
+    const opener=wedding.querySelector('[data-eternite-open]');
+    const journey=wedding.querySelector('#eternite-suite');
+    if(opener&&journey) opener.addEventListener('click',event=>{
+      if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0) return;
+      event.preventDefault();
+      if(wedding.classList.contains('mys-eternite--opening')) return;
+      wedding.classList.add('mys-eternite--opening');
+      history.replaceState(history.state,'','#eternite-suite');
+      setTimeout(()=>{
+        journey.focus({preventScroll:true});
+        journey.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+      },340);
+      setTimeout(()=>wedding.classList.remove('mys-eternite--opening'),1080);
+    });
+    if('IntersectionObserver' in window) {
+      const observer=new IntersectionObserver(entries=>{
+        for(const entry of entries) if(entry.isIntersecting){
+          entry.target.classList.add('mys-eternite--arrived');
+          observer.unobserve(entry.target);
+        }
+      },{threshold:.18});
+      weddingRevealObservers.set(wedding,observer);
+      wedding.querySelectorAll('[data-eternite-reveal]').forEach(chapter=>observer.observe(chapter));
+    }
   }
 }
+enhanceWeddings(document);
 
 const shareCard=document.querySelector('[data-mys-share]');
 if(shareCard){
@@ -148,3 +258,19 @@ document.addEventListener('click',event=>{
     card.classList.remove('mf-opening');
   },240);
 });
+const recoveryCopy=document.querySelector('[data-mys-copy-recovery]');
+if(recoveryCopy){
+  const recoveryCode=document.querySelector('[data-mys-recovery-code]');
+  const recoveryStatus=document.querySelector('[data-mys-recovery-status]');
+  recoveryCopy.hidden=false;
+  recoveryCopy.addEventListener('click',async()=>{
+    try {
+      await navigator.clipboard.writeText(recoveryCode.value);
+      recoveryStatus.textContent='Votre code personnel a été copié.';
+    } catch {
+      recoveryCode.focus();
+      recoveryCode.select();
+      recoveryStatus.textContent='Le code est sélectionné : vous pouvez le copier.';
+    }
+  });
+}

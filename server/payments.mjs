@@ -83,7 +83,8 @@ export function stripePayments(db, config, testClient) {
     const firstPaid = !order.paid_at && state.captured > 0;
     const captured = Math.max(order.captured_amount, state.captured);
     const refunded = Math.max(order.refunded_amount, state.refunded);
-    const selfserve = config.selfserveAvailable && await one(tx,'select draft_id from selfserve_purchases where order_id=$1',[order.id]);
+    const selfserve = config.selfserveAvailable && await one(tx,`select p.draft_id,d.owner_id from selfserve_purchases p
+      join selfserve_drafts d on d.id=p.draft_id where p.order_id=$1`,[order.id]);
     const mayRetryFailed = !selfserve || (eventKind==='checkout.session.async_payment_failed' && state.sessionStatus==='complete');
     const status = captured ? (refunded === captured ? 'refunded' : refunded ? 'partial_refund' : 'paid')
       : (order.payment_status === 'abandoned' ? 'abandoned' : state.status==='failed'&&!mayRetryFailed ? 'pending' : state.status);
@@ -104,11 +105,12 @@ export function stripePayments(db, config, testClient) {
         const published=assert(await one(tx,`update selfserve_purchases p set public_key=$2,published_at=now(),
           expires_at=now()+make_interval(months => $3::int) where p.order_id=$1 and p.published_at is null
           and exists(select 1 from selfserve_drafts d where d.id=p.draft_id and d.current_order_id=p.order_id)
-          returning draft_id`,[order.id,token(),order.publication_months]),409,'Cette tentative ne correspond plus à la création active.');
+          returning draft_id, public_key`,[order.id,token(),order.publication_months]),409,'Cette tentative ne correspond plus à la création active.');
         await addHistory(tx,order.id,'published','Création autonome publiée après confirmation de Stripe');
-        await queueMail(tx,order.buyer_email,'publication',{title:`Votre création est publiée · ${ref(order)}`,
-          message:'Votre paiement a été confirmé. Votre lien et votre QR code sont disponibles dans votre espace.',
-          link:`${config.origin}/creer/brouillons/${published.draft_id}`,button:'Retrouver ma création'},order.id,`selfserve-publication.${order.id}`);
+        const shareLink=`${config.origin}/i/${published.public_key}`;
+        await queueMail(tx,order.buyer_email,'publication',{title:`Commande confirmée · ${order.product_name} · ${ref(order)}`,
+          message:`Merci pour votre commande ! Votre paiement de ${euro(captured)} TTC est confirmé et votre création est publiée pendant ${order.publication_months} mois. Partagez le lien ci-dessous ou le QR code joint. Vos invités n’ont besoin d’aucun compte.`,
+          link:shareLink,button:'Ouvrir et partager ma création',qrLink:shareLink},order.id,`selfserve-publication.${order.id}`);
       }
       if(status==='refunded') await tx.query('update selfserve_purchases set public_key=null where order_id=$1',[order.id]);
     } else if (firstPaid) await ensureProject(tx, order.id);
@@ -220,13 +222,13 @@ export function stripePayments(db, config, testClient) {
 
   // Recovery if the buyer has returned before the asynchronous Stripe event.
   // Never rely on the browser for the Stripe reference, amount or payment status.
-  async function verifySelfserve(orderId, ownerId) {
+  async function verifySelfserve(orderId, draftId) {
     if (!stripe || !config.selfserveAvailable) return;
     const ownerOrder = (lock = '') => `select o.* from orders o
       join selfserve_purchases p on p.order_id=o.id
       join selfserve_drafts d on d.id=p.draft_id and d.current_order_id=o.id
-      where o.id=$1 and d.owner_id=$2 and o.customer_id=$2 and o.source='checkout' ${lock}`;
-    const order = await one(db, ownerOrder(), [orderId,ownerId]);
+      where o.id=$1 and d.id=$2 and o.source='checkout' ${lock}`;
+    const order = await one(db, ownerOrder(), [orderId,draftId]);
     if (!order?.stripe_session_id || order.paid_at || order.payment_status !== 'pending') return;
     const session = await getSession(order.stripe_session_id);
     if (session.status !== 'complete' || session.payment_status !== 'paid') return;
@@ -235,7 +237,7 @@ export function stripePayments(db, config, testClient) {
     const state = await snapshot(session,session.payment_intent,'stripe_checkout_verified');
     if (!state.captured) return;
     await db.transaction(async(tx)=>{
-      const current = await one(tx,ownerOrder('for update of o'),[orderId,ownerId]);
+      const current = await one(tx,ownerOrder('for update of o'),[orderId,draftId]);
       if (!current || current.paid_at || current.payment_status !== 'pending' || current.stripe_session_id!==session.id) return;
       await apply(tx,current,state,'stripe_checkout_verified');
     });

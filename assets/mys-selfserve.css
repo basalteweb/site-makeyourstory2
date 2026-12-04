@@ -10,10 +10,13 @@
 .mys-studio-sections>p{margin:.65rem 0;font-size:.95rem}
 .mys-private-render{isolation:isolate;position:relative;margin:0 auto}
 .mys-preview-imprint{position:absolute;inset:0;pointer-events:none;z-index:10;background:url("/assets/mys-apercu-filigrane.svg") repeat center;opacity:.29}
-.mys-studio-side{display:none;min-width:0}
+.mys-studio-side{min-width:0;scroll-margin-top:1rem}
+.mys-studio-side:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+.mys-mobile-preview-link{display:inline-flex;align-items:center;min-height:44px}
+.mys-studio-side__preview{border-radius:.9rem;overflow:hidden}
 .mys-studio-side h2{margin:.05rem 0 .45rem}
 .mys-studio-side>p{margin:0 0 .75rem}
-@media(min-width:880px){.mys-studio-side{display:block;position:sticky;top:.75rem}.mys-studio-side__preview{max-height:68vh;overflow:auto;overscroll-behavior:contain;border-radius:.9rem}}
+@media(min-width:880px){.mys-mobile-preview-link{display:none}.mys-studio-side{position:sticky;top:.75rem}.mys-studio-side__preview{max-height:68vh;overflow:auto;overscroll-behavior:contain}}
 .mys-share-card{display:grid;align-items:center;gap:1.2rem}
 .mys-share-card__qr{width:min(100%,240px);display:block;justify-self:center;padding:8px;background:#fff;border-radius:12px;border:1px solid #e8dfd8}
 .mys-share-card__qr img{display:block;width:100%;height:auto;aspect-ratio:1}

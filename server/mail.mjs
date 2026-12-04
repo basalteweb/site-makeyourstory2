@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
+import QRCode from 'qrcode';
 import { many } from './db.mjs';
 import { escapeHtml } from './ui.mjs';
 
@@ -29,14 +30,26 @@ export function ovhTransport(config) {
   });
 }
 
-async function sendMail(config, transport, row) {
-  const { title, message, link } = row.content;
+export async function notificationContent(config,row) {
+  const { title, message, link, qrLink } = row.content;
   const content = {
     subject: title, html: template(row.content), text: `${title}\n\n${message}${link ? `\n\n${link}` : ''}`
   };
+  if(row.kind==='publication' && typeof qrLink==='string' && qrLink===link) {
+    const share=new URL(qrLink);
+    if(share.origin!==config.origin||!/^\/i\/[A-Za-z0-9_-]{43}$/.test(share.pathname)||share.search||share.hash)
+      throw new Error('invalid_publication_link');
+    const png=await QRCode.toBuffer(share.href,{width:640,margin:4,errorCorrectionLevel:'M'});
+    return {content,attachments:[{filename:'MakeYourStory-QR.png',content:png,contentType:'image/png'}]};
+  }
+  return {content,attachments:[]};
+}
+
+async function sendMail(config, transport, row) {
+  const {content,attachments}=await notificationContent(config,row);
   if (transport) {
     const key = createHash('sha256').update(row.dedup_key).digest('hex');
-    const result = await transport.sendMail({ ...content, from: { name: 'MakeYourStory', address: config.mailFrom },
+    const result = await transport.sendMail({ ...content, attachments, from: { name: 'MakeYourStory', address: config.mailFrom },
       to: row.recipient, messageId: `<${key}@makeyourstory.fr>`, signal: AbortSignal.timeout(15000) });
     if (!result.accepted.length) throw new Error('smtp_rejected');
     return result.messageId;
@@ -44,7 +57,7 @@ async function sendMail(config, transport, row) {
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST', signal: AbortSignal.timeout(10000),
     headers: { Authorization: `Bearer ${config.resendKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': row.dedup_key },
-    body: JSON.stringify({ ...content, from: config.mailFrom, to: [row.recipient] })
+    body: JSON.stringify({ ...content, from: config.mailFrom, to: [row.recipient], ...(attachments.length?{attachments:attachments.map(a=>({filename:a.filename,content:a.content.toString('base64')}))}:{}) })
   });
   if (!response.ok) throw new Error(`resend_${response.status}`);
   return (await response.json()).id;
