@@ -74,7 +74,7 @@ export function renderFetes(contents = {}) {
     </div>
     ${firstChapter?`<div id="noel-en-famille" class="mf-chapters" tabindex="-1">
       ${family?memory('family',contents.familyHeading||'Ceux qui comptent',contents.familyStory,'','','Nos souvenirs'):''}
-      ${memory('decor','La maison s’illumine',contents.decorStory,decor,'Photo des décorations de Noël','Les lumières de Noël')}
+      ${memory('decor',(contents.decorHeading??'La maison s’illumine')||'Un instant de Noël',contents.decorStory,decor,contents.decorHeading===undefined?'Photo des décorations de Noël':'Photo du deuxième souvenir',contents.decorHeading===undefined?'Les lumières de Noël':'Nos souvenirs')}
       ${letter('elves','Le mot des lutins farceurs','Les lutins de l’atelier',contents.elvesNote)}
       ${letter('santa','Une lettre du Père Noël','Le Père Noël',contents.santaNote)}
       <div class="mf-ending"><span aria-hidden="true">✦</span><p>Que la magie reste un peu plus longtemps.</p></div>

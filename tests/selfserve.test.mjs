@@ -223,10 +223,13 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   assert.match(studio,/Essayer une lettre du Père Noël/);
   const festive=new FormData();
   for(const [k,v] of Object.entries({title:'Notre Noël',revision:'0',familyStory:'Un souvenir sur le tapis',decorStory:'Notre vieille étoile',santaNote:'Ma lettre du pôle Nord'}))festive.set(k,v);
+  festive.set('decorHeading','Tout en haut de la grande roue');
   festive.set('photo',new Blob([raw],{type:'image/jpeg'}),'family.jpg');
   festive.set('venue_photo',new Blob([raw],{type:'image/jpeg'}),'tree.jpg');
   await expectStatus(await guest(holiday+'/enregistrer',festive),303);
   const holidayPreview=await (await expectStatus(await guest(holiday+'/apercu'),200)).text();
+  assert.match(holidayPreview,/Tout en haut de la grande roue/);
+  assert.doesNotMatch(holidayPreview,/La maison s’illumine/);
   assert.match(holidayPreview,/Un souvenir sur le tapis/);
   assert.match(holidayPreview,/Notre vieille étoile/);
   assert.match(holidayPreview,/Ma lettre du pôle Nord/);
@@ -263,6 +266,7 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
 
   const hpHtml=await (await expectStatus(await anon('/i/'+hp.public_key),200)).text();
   assert.match(hpHtml,/Ma lettre du pôle Nord/);
+  assert.match(hpHtml,/Tout en haut de la grande roue/);
   assert.match(hpHtml,/mf-cinema-toggle/);
   await db.query("update selfserve_purchases set snapshot=snapshot-'designVersion' where public_key=$1",[hp.public_key]);
   const legacyHoliday=await (await expectStatus(await anon('/i/'+hp.public_key),200)).text();

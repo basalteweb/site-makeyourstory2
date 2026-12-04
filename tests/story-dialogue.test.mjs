@@ -19,7 +19,7 @@ test('service IA : correctif de chapitre limité, sans média, sans stockage, cl
    assert.equal(body.store,false);
    assert.equal(body.text.format.type,'json_schema');
    assert.doesNotMatch(body.input,/photo\.webp|venuePhoto|synthetic-unit-fixture/);
-   assert.deepEqual(body.text.format.schema.properties.patch.required,['decorStory']);
+   assert.deepEqual(body.text.format.schema.properties.patch.required,['decorHeading','decorStory']);
    return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({reply:'Voilà ton étoile.',patch:{decorStory:'Notre étoile blanche',familyStory:'Modification interdite'},next:'letters'})}]}]})};
  }});
  assert.deepEqual(result.patch,{decorStory:'Notre étoile blanche'});
@@ -35,4 +35,29 @@ test('plutôt festif et je ne sais pas donnent un message sans autre question de
   assert.match(result.reply,/Votre message est prêt/);
   assert.doesNotMatch(result.reply,/quel mot|quelle ambiance/i);
  }
+});
+test('une suggestion courte lance une seule relance concrète, sans appel ni texte générique',async()=>{
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test-model'};
+ const fetchImpl=async()=>assert.fail('Un choix de thème ne doit pas appeler le modèle');
+ for(const [step,message,detail,next] of [
+   ['family','Le sapin en famille',/Qui s’occupait du sapin/,'decor'],
+   ['decor','Évoquez le sapin, sans inventer de détail.',/qu’on remarquerait en premier/,'letters']
+ ]){
+   const first=await storyTurn(storyTurnInput({step,message},{}),{env,fetchImpl});
+   assert.equal(first.next,step);
+   assert.match(first.reply,detail);
+   assert.deepEqual(first.patch,{});
+   assert.equal(first.needsDetail,true);
+   const second=await storyTurn(storyTurnInput({step,message:'Je ne sais pas',history:[{role:'assistant',text:first.reply}]},{}),{env,fetchImpl});
+   assert.equal(second.next,next);
+   assert.deepEqual(second.patch,{});
+ }
+});
+test('un souvenir concret survit à une sortie passe-partout et aux consignes recopiées',async()=>{
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test-model'};
+ const message='On a fait un tour de grande roue avec ma sœur.';
+ const fetchImpl=async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{decorStory:'Le sapin, sans autre détail.',decorHeading:'La maison s’illumine'}})}]}]})});
+ const a=await storyTurn(storyTurnInput({step:'decor',message},{}),{env,fetchImpl});
+ assert.deepEqual(a.patch,{decorStory:message});
+ assert.equal(a.next,'letters');
 });

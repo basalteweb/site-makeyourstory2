@@ -317,10 +317,11 @@ if(storyGuide&&form){
     complete();
     reveal.querySelector('a').click();
   });
-  function showChoices(){
+  function showChoices(needsDetail=false){
     const list=JSON.parse(step.selectedOptions[0]?.dataset.choices||'[]');
     choices.replaceChildren();
-    choices.hidden=!list.length;
+    choices.hidden=needsDetail||!list.length;
+    if(needsDetail)return;
     for(const [label,value] of list){
       const option=document.createElement('button');
       option.type='button';option.className='mys-guide-choice';option.textContent=label;
@@ -376,7 +377,7 @@ if(storyGuide&&form){
       else {
         message('assistant',data.reply);
         if(data.patch?.familyStory||data.patch?.decorStory||/\bphotos?\b/i.test(data.reply))photoTools.open=true;
-        showChoices();
+        showChoices(data.needsDetail===true);
       }
     }catch{
       loading.remove();

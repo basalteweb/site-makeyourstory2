@@ -11,7 +11,7 @@ import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, po
 
 import { templates } from './selfserve-catalogue.mjs';
 
-const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:2,fields:16,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
+const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:2,fields:18,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
 async function cleanPhoto(file) {
   if(!file) return null;
   let converted;
@@ -39,7 +39,7 @@ const fields = (data, template) => ({
   ...(template==='eternite' ? {
     story:value(data.story,1600), program:value(data.program,1400), address:value(data.address,220), details:value(data.details,1200)
   } : template==='joyeuses-fetes'?{
-    familyHeading:value(data.familyHeading,64), familyStory:value(data.familyStory,600), decorStory:value(data.decorStory,550),
+    familyHeading:value(data.familyHeading,64), familyStory:value(data.familyStory,600), decorHeading:value(data.decorHeading,64), decorStory:value(data.decorStory,550),
     elvesNote:value(data.elvesNote,700), santaNote:value(data.santaNote,850)
   } : {})
 });
@@ -59,10 +59,11 @@ const previewBody = (markup, isPrivate) => isPrivate
   : markup;
 const blankPreview = '<p>Ajoutez un titre pour voir apparaître votre création.</p>';
 async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl = null, inline = false, classic = false) {
+  if(slug==='joyeuses-fetes'&&isPrivate)c={...c,decorHeading:c.decorHeading??''};
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-dialogue-direct"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-souvenirs-vivants"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -148,7 +149,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       <header class="mys-guide-intro">
         <p class="mys-guide-kicker">L’ATELIER · JOYEUSES FÊTES</p>
         <h2 id="mys-guide-title">Votre Noël, dans une enveloppe.</h2>
-        <p>Racontez votre Noël à votre rythme. Quand vous avez fini, découvrez la carte créée à partir de vos souvenirs.</p>
+        <p>Un geste, une photo, une phrase qui vous ressemble. Racontez-moi un petit moment et découvrez votre carte à la fin.</p>
       </header>
       ${mode==='demo'?'<p class="mys-guide-note">Démonstration avec des réponses simulées, sans appel à l’IA.</p>':''}
       <div class="mys-guide-conversation-heading"><span aria-hidden="true">✦</span> Votre échange avec le guide IA</div>
@@ -163,7 +164,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       </form>
       <details class="mys-guide-extras" data-mys-guide-photo-tools><summary>Ajouter des photos <span>facultatif</span></summary>
         ${photoTools('photo','Vos proches',draft.has_photo)}
-        ${photoTools('venue_photo','Votre décor de Noël',draft.has_venue_photo)}
+        ${photoTools('venue_photo','Une photo de votre deuxième souvenir',draft.has_venue_photo)}
       </details>
       <button type="button" class="mys-guide-finish" data-mys-guide-finish hidden>Terminer et découvrir ma carte</button>
       <div class="mys-guide-reveal" data-mys-guide-reveal hidden>
@@ -329,7 +330,8 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         +area('Un souvenir avec vos proches','familyStory',c.familyStory,'maxlength="600" spellcheck="true" rows="4" placeholder="Le petit moment qu’on n’a pas envie d’oublier…"')
         +'<label class="px-field"><span>Votre décor de Noël (facultatif)</span><small>Sapin, table, lumières de la maison ou une décoration qui a une histoire. 8 Mo maximum.</small><input type="file" name="venue_photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>'
         +mediaRemoval('venue_photo','retirer_venue_photo','Retirer la photo des décorations',d.has_venue_photo)
-        +area('Un mot sur votre décor','decorStory',c.decorStory,'maxlength="550" spellcheck="true" rows="4" placeholder="La tradition derrière cette photo, si vous le souhaitez… "')
+        +field('Titre du deuxième chapitre (facultatif)','decorHeading',c.decorHeading,'text','maxlength="64" placeholder="Un instant de Noël"')
+        +area('Un mot sur votre deuxième souvenir','decorStory',c.decorStory,'maxlength="550" spellcheck="true" rows="4" placeholder="La tradition derrière cette photo, si vous le souhaitez… "')
         +'</details>'+festiveLetters(c))
       +(t.category==='mariage'?'<details class="mys-studio-sections" open><summary>Chapitres de votre invitation (facultatifs)</summary>'
         +'<p>Ajoutez les chapitres utiles à vos invités. Les rubriques laissées vides n’apparaîtront pas.</p>'
@@ -456,7 +458,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       const created=await one(tx,`insert into orders(customer_id,product_id,product_name,category,amount,buyer_email,client_name,source,
         terms_version,terms_accepted_at,checkout_key,publication_months) values($1,$2,$3,$4,$5,$6,$7,'checkout',$8,now(),$9,$10) returning *`,
         [customer.id,t.product,t.name,t.category,t.amount,email,d.contents.signature||email,config.termsVersion,randomUUID(),months]);
-      const design = d.template==='joyeuses-fetes'&&!classicFor(req) ? {designVersion:'cinema'} : {};
+      const design = d.template==='joyeuses-fetes'&&!classicFor(req) ? {designVersion:'cinema',decorHeading:d.contents.decorHeading??''} : {};
       await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
         select $1,id,contents || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
       await tx.query('update selfserve_drafts set current_order_id=$2,claim_email=null,updated_at=now() where id=$1',[d.id,created.id]);
