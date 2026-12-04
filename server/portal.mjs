@@ -74,13 +74,25 @@ export function clientPortal(router, ctx) {
       (select count(*) from responses r join events ev on ev.id=r.event_id where ev.project_id=p.id and r.message<>'' and r.organizer_read_at is null)
        +(select count(*) from guest_messages gm join responses r on r.id=gm.response_id join events ev on ev.id=r.event_id where ev.project_id=p.id and not gm.from_organizer and gm.read_at is null) as guest_unread
       from orders o left join projects p on o.id=p.order_id where o.customer_id=$1 order by o.created_at desc`,[req.user.id]);
+    if(ctx.config.selfserveAvailable) {
+      const studioOrders=await many(db,`select p.order_id,p.draft_id,
+        p.public_key is not null and p.expires_at>now() and o.payment_status in ('paid','partial_refund') as studio_live
+        from selfserve_purchases p join orders o on o.id=p.order_id
+        join selfserve_drafts d on d.id=p.draft_id and d.current_order_id=o.id
+        where o.customer_id=$1 and d.owner_id=$1`,[req.user.id]);
+      const byOrder=new Map(studioOrders.map(x=>[x.order_id,x]));
+      for(const order of orders) {
+        const studio=byOrder.get(order.id);
+        if(studio) Object.assign(order,studio);
+      }
+    }
     const hasStudio=ctx.config.selfserveAvailable && await one(db,'select id from selfserve_drafts where owner_id=$1 limit 1',[req.user.id]);
     if(!hasStudio && !req.user.admin && req.query.accueil!=='1' && orders.length===1 && readyOrder(orders[0]) && ['confirmed','waiting_details'].includes(orders[0].status) && !orders[0].intake?.submitted_at) return res.redirect(303,`${clientBase}/${orders[0].id}/preparer`);
     const history = await many(db,`select t.* from timeline t join orders o on o.id=t.order_id
       where o.customer_id=$1 and not t.internal order by t.created_at desc limit 6`, [req.user.id]);
     const cards=dashboardCards(orders);
     const unread=orders.reduce((n,o)=>n+Number(o.unread)+Number(o.guest_unread),0);
-    const live=orders.filter(shareActive).length;
+    const live=orders.filter(o=>o.studio_live||shareActive(o)).length;
     res.send(page('Mon tableau de bord', `<section class="px-welcome"><div><p class="eyebrow">VOTRE ESPACE PERSONNEL</p><h2>Les belles histoires<br>commencent ici.</h2><p>Bienvenue${orders[0]?.client_name?`, ${e(orders[0].client_name)}`:''}. Vos souvenirs, votre création et les réponses de vos proches, réunis au même endroit.</p></div><div class="px-welcome-art" aria-hidden="true"><span>pour vous</span><b>♡</b><em>Make your story</em></div></section>
       <div class="px-dashboard-counts"><span><strong>${orders.length}</strong> création${orders.length>1?'s':''}</span><span><strong>${live}</strong> lien${live>1?'s':''} à partager</span><span><strong>${unread}</strong> message${unread>1?'s':''} à lire</span></div>
       ${cards?`<div class="px-section-heading"><h2>Vos histoires</h2><p>Un souvenir qui devient une expérience.</p></div><div class="px-card-grid">${cards}</div>`:panel('Votre première histoire',empty('Votre commande apparaîtra ici avec tous ses éléments dès qu’elle sera associée à votre adresse e-mail.')+btn('Découvrir les créations','/exemples.html',true))}
@@ -98,7 +110,13 @@ export function clientPortal(router, ctx) {
     const o = await orderFor(db,req.params.id,req.user);
     if(o.project_id && readyOrder(o) && ['confirmed','waiting_details'].includes(o.project_status) && req.query.details!=='1') return res.redirect(303,`${clientBase}/${o.id}/preparer`);
     const [history,docs] = await Promise.all([many(db,'select * from timeline where order_id=$1 and not internal order by created_at desc limit 100',[o.id]),orderDocuments(db,o)]);
-    res.send(page(`${o.product_name} · ${ref(o)}`, clientNav(o)+orderOverview(o,docs,clientBase,false)+clientHistoryPanel(history)
+    const studio=ctx.config.selfserveAvailable && await one(db,`select p.draft_id,p.expires_at
+      from selfserve_purchases p join selfserve_drafts d on d.id=p.draft_id and d.current_order_id=p.order_id
+      where p.order_id=$1 and d.owner_id=$2`,[o.id,req.user.id]);
+    const studioSummary=studio?panel('Ma création dans le studio',
+      `<p>Durée de publication prévue : ${e(o.publication_months)} mois.${studio.expires_at?` Date de fin : ${e(time(studio.expires_at))}.`:''}</p>`
+       +btn('Retrouver mon lien et mon QR code',`/creer/brouillons/${studio.draft_id}`,true)):'';
+    res.send(page(`${o.product_name} · ${ref(o)}`, clientNav(o)+orderOverview(o,docs,clientBase,false)+studioSummary+clientHistoryPanel(history)
       +(o.source==='checkout'&&o.paid_at?`<p>${btn('Demander une rétractation','/retractation/',true)}</p>`:''), { user:req.user, wide:true }));
   });
   projectRoutes(router,ctx,clientBase,[auth.require],false,clientNav);

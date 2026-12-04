@@ -125,7 +125,7 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   assert.equal((await one(db,'select count(public_key)::int as num from selfserve_purchases')).num,0);
   checkout.status='complete';checkout.payment_status='paid';
   checkout.customer_details={email:'different@example.invalid'};
-  checkout.payment_intent={id:'pi_test_local',status:'succeeded',amount_received:1490,currency:'eur',latest_charge:{paid:true,captured:true,created:Math.floor(Date.now()/1000),amount_refunded:0}};
+  checkout.payment_intent={id:'pi_test_local',status:'succeeded',amount_received:1490,currency:'eur',latest_charge:{paid:true,captured:true,created:Math.floor(Date.now()/1000),amount_refunded:0,receipt_url:'https://pay.stripe.com/receipts/test-receipt'}};
   await expectStatus(await webhook('evt_paid'),200);
   await expectStatus(await webhook('evt_paid'),200);
   await expectStatus(await webhook('evt_paid_new_id','checkout.session.async_payment_succeeded'),200);
@@ -145,6 +145,21 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
   assert.match(completed,/qr\.png\?afficher=1/);
   assert.match(completed,/data-mys-public-link/);
   assert.match(completed,/Copier le lien/);
+  const dashboard=await (await expectStatus(await alice('/espace/'),200)).text();
+  assert.match(dashboard,/Retrouver mon lien et mon QR code/);
+  assert.match(dashboard,new RegExp(draft));
+  assert.doesNotMatch(dashboard,/Mes invités/);
+  const orderHref=completed.match(/href="(\/espace\/commandes\/[0-9a-f-]{36})"/)?.[1];
+  assert.ok(orderHref);
+  const accountOrder=await (await expectStatus(await alice(orderHref),200)).text();
+  assert.match(accountOrder,/Durée de publication prévue : 12 mois/);
+  assert.match(accountOrder,/Reçu de paiement Stripe/);
+  assert.match(accountOrder,/14,90/);
+  assert.match(accountOrder,new RegExp(draft));
+  const terms=await (await expectStatus(await anon('/cgv.html'),200)).text();
+  assert.match(terms,/Création dans le studio/);
+  assert.match(terms,/Création réalisée pour vous/);
+
   const inlineQr=await expectStatus(await alice(draft+'/qr.png?afficher=1'),200);
   assert.equal(inlineQr.headers.get('content-disposition'),'inline');
   assert.match(inlineQr.headers.get('content-type'),/^image\/png/);

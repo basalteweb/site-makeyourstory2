@@ -5,6 +5,9 @@ export const shareActive=p=>p.share_key && p.published_version && (!p.share_avai
 export function nextAction(o,p=o) {
   const base=`/espace/commandes/${o.id}`;
   if(o.payment_status==='refunded') return {title:'Votre commande a été remboursée',text:'Les informations de cette commande restent disponibles.',label:'Voir ma commande',href:base};
+  if(o.draft_id) return o.studio_live
+    ? {title:'Votre création est publiée',text:'Retrouvez le lien et le QR code prêts à partager.',label:'Retrouver mon lien et mon QR code',href:`/creer/brouillons/${o.draft_id}`}
+    : {title:'Votre création dans le studio',text:'Retrouvez votre création et son état de publication.',label:'Voir ma création',href:`/creer/brouillons/${o.draft_id}`};
   if(!o.status && !p.status) return {title:'Votre commande vous attend',text:'Retrouvez son règlement et tous ses détails.',label:'Voir ma commande',href:base};
   const status=p.status||o.status;
   if(status==='archived') return {title:'Une histoire à conserver',text:'Votre création est archivée. Vos documents restent disponibles.',label:'Consulter ma création',href:base+'/creation'};
@@ -34,7 +37,7 @@ export function dashboardCards(orders) {
     const action=nextAction(o);
     const title=o.category==='mariage'?[o.brief?.first,o.brief?.second].filter(Boolean).join(' & '):o.brief?.person||o.brief?.title;
     const image=o.has_photo?`<img loading="lazy" src="/espace/commandes/${o.id}/vignette" alt="" class="px-card-photo">`:'<span class="px-card-symbol" aria-hidden="true">♡</span>';
-    const status=o.status==='published'?'Votre création est livrée':o.status==='finalized'?'Création validée':o.status==='awaiting_approval'?'À découvrir':o.status==='archived'?'Archivée':'Votre projet';
+    const status=o.studio_live?'Création publiée':o.status==='published'?'Votre création est livrée':o.status==='finalized'?'Création validée':o.status==='awaiting_approval'?'À découvrir':o.status==='archived'?'Archivée':'Votre projet';
     const steps=intakeSpec(o).steps;const index=Math.max(0,steps.findIndex(s=>s.key===o.intake?.step));
     const progress=o.intake?.step&&!o.intake?.submitted_at?`<p class="px-quiet">Votre préparation · étape ${index+1} sur ${steps.length}</p>`:'';
     return `<article class="px-panel px-project-card"><div class="px-card-cover">${image}<span>${badge(status)}</span></div><div class="px-card-content"><p class="eyebrow">${e(ref(o))} · ${e(o.product_name)}</p><h2>${e(title||o.product_name)}</h2><p class="px-quiet">${o.source==='professional'?'Accompagné par votre professionnel':euro(o.amount)}${o.brief?.date?` · ${day(o.brief.date)}`:''}</p><h3>${e(action.title)}</h3><p>${e(action.text)}</p>${progress}${o.missing_details?`<p class="px-note px-text">${e(o.missing_details)}</p>`:''}<div class="button-row">${btn(action.label,action.href)}${shareActive(o)?btn('Mes invités',`/espace/commandes/${o.id}/invites`,true):''}</div>${Number(o.unread)?`<p>${btn(`${o.unread} message(s) de MakeYourStory à lire`,`/espace/commandes/${o.id}/messages`,true)}</p>`:''}${Number(o.guest_unread)?`<p>${btn(`${o.guest_unread} message(s) d’invités à lire`,`/espace/commandes/${o.id}/invites?vue=messages`,true)}</p>`:''}</div></article>`;
