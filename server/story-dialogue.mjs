@@ -734,7 +734,15 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFide
     const decor=data.current.decorStory||data.deferredStories?.decorStory;
     const canGenerate={title:family||decor,message:family||decor,ending:family||decor,familyHeading:family,decorHeading:decor,
       familyStory:data.deferredStories?.familyStory,decorStory:data.deferredStories?.decorStory};
-    const eligible=data.eligible.filter(key=>data.current[key]||canGenerate[key]);
+    // A chapter already read and saved by the family belongs in the book as it
+    // stands. An explicit rewrite, a pending note or a legacy copy still goes
+    // through composition. Other pages can be written around the finished text.
+    const finished=new Set(['familyStory','decorStory'].filter(key=>{
+      const source=data.originals?.[key],prose=data.current[key];
+      return plain(data.message)==='composer la carte'&&prose&&source?.length&&!data.deferredStories?.[key]
+        &&source.every(note=>literalRequest(note)||!copiesClientSentence(note,prose));
+    }));
+    const eligible=data.eligible.filter(key=>!finished.has(key)&&(data.current[key]||canGenerate[key]));
     const fallback=()=>({mode,reply:'Votre carte est prête.',patch:artDirection({},data.current,data.visuals),next:'review'});
     if(mode==='demo')return fallback();
     const printable=proposal=>{
@@ -764,6 +772,12 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFide
       recovered=await recoverWriting(payload,first,eligible,issuesFor,{env,fetchImpl,reviewFidelity,chooseScene});
       patch=printable(recovered);
     }catch{
+      if(finished.size&&!eligible.some(key=>['familyStory','decorStory'].includes(key))){
+        const kept=fallback();
+        if(eligible.includes('message'))kept.patch.message=greetingFor(data.current.audience);
+        if(eligible.includes('ending'))kept.patch.ending='Avec toute notre affection.';
+        return kept;
+      }
       if(eligible.length)assert(false,503,'Vos mots sont enregistrés. La composition de votre carte peut être réessayée.');
       return fallback();
     }

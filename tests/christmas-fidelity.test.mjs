@@ -144,7 +144,7 @@ test('la recette distingue les causes avec deux indicateurs et garde les contenu
   assert.deepEqual(records,[{stage:'fact-check-error',code:'input'}]);
 });
 
-test('la finale relue après réouverture ne montre que la rédaction corrigée et conserve les champs manuels',async()=>{
+test('une nouvelle rédaction explicitement demandée après réouverture relit le chapitre et conserve les champs manuels',async()=>{
   const originals=['Cette année nous avons gardé le ruban vert de notre sapin.','Il nous vient de ma tante.'];
   const state={audience:'mes parents',title:'Un Noël de famille',message:'Maman, papa, cette carte est pour vous.',
     familyStory:'Dans une ancienne rédaction, ce ruban venait de Prague.',decorStory:'Notre autre souvenir, rédigé à la main.',
@@ -166,7 +166,7 @@ test('la finale relue après réouverture ne montre que la rédaction corrigée 
     assert.doesNotMatch(body.input,/Prague|dédicace|rédigé à la main/);
     return reply({issues:[{field:'familyStory',claim:'a voyagé depuis Lisbonne'}],patch:{familyStory:corrected}});
   };
-  const input=storyTurnInput({step:'finale',message:'Composer la carte',eligible:['familyStory'],history:[]},state);
+  const input=storyTurnInput({step:'finale',message:'Proposez une nouvelle rédaction complète en conservant les faits.',eligible:['familyStory'],history:[]},state);
   const result=await storyTurn(input,{env:{...env,MYS_DIALOGUE_TRANSCRIPTION:'openai'},fetchImpl});
   assert.deepEqual(calls,['story_turn','christmas_fidelity']);
   assert.equal(result.patch.familyStory,corrected);
@@ -176,6 +176,46 @@ test('la finale relue après réouverture ne montre que la rédaction corrigée 
   assert.ok(html.includes(corrected));
   assert.ok(html.includes(state.message));
   assert.doesNotMatch(html,/Lisbonne|Prague|Tentative de modifier/);
+});
+
+test('la composition ordinaire conserve deux chapitres déjà rédigés et relit les nouveaux vœux',async()=>{
+  const state={
+    audience:'mes amis',title:'Notre calendrier',
+    familyStory:'Dans les branches de notre sapin, il y a un peu de ma tante : son ruban vert.',
+    decorStory:'Chaque matin de décembre commence au son du carillon de mon père.',
+    winterOriginals:{familyStory:['Nous avons gardé le ruban vert de ma tante pour notre sapin.'],
+      decorStory:['Mon père fait sonner le carillon chaque matin de décembre.']},
+    winterNotes:{}
+  };
+  const inventedFamily='Un nouveau récit sans le ruban.',inventedDecor='Un autre passage sans le carillon.';
+  const proposed={message:'À mes amis de Lisbonne, je souhaite de beaux moments ensemble.',ending:'Je vous embrasse et vous souhaite un délicieux Noël.'};
+  const greeting='Les amis, je vous souhaite des journées que vous aurez envie de prolonger.';
+  const calls=[];
+  let reviewInput;
+  const fetchImpl=async(url,request)=>{
+    assert.equal(url,'https://api.openai.com/v1/responses');
+    const body=JSON.parse(request.body),name=body.text.format.name;
+    calls.push(name);
+    if(name==='story_turn')return reply({patch:{...proposed,familyStory:inventedFamily,decorStory:inventedDecor}});
+    assert.equal(name,'christmas_fidelity');
+    reviewInput=JSON.parse(body.input);
+    return reply({issues:[{field:'message',claim:'de Lisbonne'}],patch:{message:greeting,ending:''}});
+  };
+  const input=storyTurnInput({step:'finale',message:'Composer la carte',eligible:['message','familyStory','decorStory','ending'],history:[]},state);
+  const turn=await storyTurn(input,{env:{...env,MYS_DIALOGUE_TRANSCRIPTION:'openai'},fetchImpl});
+  assert.deepEqual(calls,['story_turn','christmas_fidelity']);
+  assert.equal(reviewInput.texteCandidat.message,proposed.message);
+  assert.equal(reviewInput.texteCandidat.ending,proposed.ending);
+  assert.doesNotMatch(JSON.stringify(reviewInput.texteCandidat),/sans le ruban|sans le carillon/);
+  assert.equal(turn.compositionPending,undefined);
+  const saved={...state,...turn.patch};
+  assert.equal(saved.familyStory,state.familyStory);
+  assert.equal(saved.decorStory,state.decorStory);
+  assert.equal(saved.message,greeting);
+  assert.equal(saved.ending,proposed.ending);
+  const html=renderFetes({...saved,edition2026:true,winterStoryEdition:true});
+  for(const key of ['familyStory','decorStory','message','ending'])assert.ok(html.includes(saved[key]),key);
+  assert.doesNotMatch(html,/sans le ruban|sans le carillon|Lisbonne/);
 });
 
 test('une panne de relecture et de ses variantes bloque la finale et reporte le souvenir avec sa photo facultative',async()=>{
@@ -191,7 +231,7 @@ test('une panne de relecture et de ses variantes bloque la finale et reporte le 
     return {ok:false,status:503};
   };
   const options={env:{...env,MYS_DIALOGUE_TRANSCRIPTION:'openai'},fetchImpl};
-  const state={message:'Joyeux Noël à tous.',familyStory:'Notre arbre est décoré.',winterOriginals:{familyStory:[source]}};
+  const state={message:'Joyeux Noël à tous.',winterNotes:{familyStory:source},winterOriginals:{familyStory:[source]}};
   await assert.rejects(storyTurn(storyTurnInput({step:'finale',message:'Composer la carte',eligible:['familyStory'],history:[]},state),options),{status:503});
   assert.deepEqual(calls,['story_turn','christmas_fidelity','christmas_scene_candidates']);
   calls.length=0;
@@ -206,7 +246,7 @@ test('une panne de relecture et de ses variantes bloque la finale et reporte le 
 
 test('la relecture corrige le nombre de destinataires et le geste de l’enfant avant toute nouvelle rédaction',async()=>{
   const source='Nous avons décoré le sapin avec nos deux fils : le grand a six ans et le petit a un an.';
-  const state={audience:'mes amis',familyStory:source,winterOriginals:{familyStory:[source]}};
+  const state={audience:'mes amis',winterNotes:{familyStory:source},winterOriginals:{familyStory:[source]}};
   const candidate={
     title:'Notre Noël',message:'À vous quatre, nos amis, nous souhaitons un très joyeux Noël.',
     familyHeading:'À hauteur de sapin',
