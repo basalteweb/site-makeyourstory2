@@ -578,3 +578,26 @@ test('le récit écarte un geste inventé exprimé au pluriel et le commentaire 
   const result=await storyTurn(storyTurnInput({step:'family',message:supplied},{}),model);
   assert.equal(model.calls,1);assert.equal(result.patch.familyStory,observed);
 });
+test('une nouvelle attaque devant les trois quarts du brief ne passe ni au premier tour ni à la lecture',async()=>{
+  const copied='Cette année, je fais le sapin en famille avec nos deux fils : le premier a 6 ans et le dernier 1 an. Je garde ce moment simple, autour de notre arbre, avec eux dans la maison pendant qu’on prépare Noël.';
+  for(const step of ['family','finale']){
+    const raw=step==='family'?{step,message:treeNote}:{step,message:'Composer la carte',eligible:['familyStory'],history:[{role:'user',text:treeNote}]};
+    const initial=step==='family'?{}:{familyStory:copied};
+    // A null during composition means « leave the saved field as it is ».
+    const options=christmasModel([{patch:{familyStory:step==='family'?copied:null}},{patch:{familyStory:treeChapter}}]);
+    const result=await storyTurn(storyTurnInput(raw,initial),options);
+    assert.equal(options.calls,2);assert.equal(result.patch.familyStory,treeChapter);assert.equal(result.compositionPending,undefined);
+    const stuck=await storyTurn(storyTurnInput(raw,initial),christmasModel([{patch:{familyStory:copied}}]));
+    assert.equal(stuck.patch.familyStory,undefined);
+    if(step==='finale')assert.equal(stuck.compositionPending,true);
+    assert.equal(stuck.deferredStory.source,treeNote);
+  }
+});
+test('changer seulement le verbe entre deux longues parties reprises appelle une réécriture',async()=>{
+  const source='Pendant les vacances ma tante et moi avons retrouvé la petite boîte à musique en bois de mon enfance.';
+  const partial='Pendant les vacances ma tante et moi ressortons la petite boîte à musique en bois de mon enfance.';
+  const revised='La petite boîte à musique en bois de mon enfance est de retour. J’ai eu ces vacances avec ma tante pour la retrouver.';
+  const options=christmasModel([{patch:{familyStory:partial}},{patch:{familyStory:revised}}]);
+  const result=await storyTurn(storyTurnInput({step:'family',message:source},{}),options);
+  assert.equal(options.calls,2);assert.equal(result.patch.familyStory,revised);
+});

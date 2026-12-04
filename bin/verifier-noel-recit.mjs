@@ -7,12 +7,18 @@ assert.equal(process.env.APP_MODE,'test','Cette recette utilise uniquement le st
 assert.equal(process.env.CHECKOUT_ENABLED,'false','Le paiement doit être désactivé dans la recette.');
 const origin='http://127.0.0.1:3000';
 const cookies=new Map();
+function issueCode(payload){
+  const value=payload?.issueCode??payload?.error?.issueCode;
+  return typeof value==='string'&&/^[a-z][a-z0-9_.-]{0,59}$/iu.test(value)?value:'';
+}
 async function errorDetail(res){
   const payload=await res.json().catch(()=>null);
   const message=payload?.error?.message??payload?.error??payload?.message;
-  if(typeof message!=='string'||!message.trim())return 'aucun message d’erreur JSON';
-  return message.replace(/https?:\/\/[^\s]+|[\w.+-]+@[\w.-]+\.[\w-]+|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|\bsk-[\w-]+|\b(?:Bearer\s+|(?:cookie|token|key|password)\s*[:=]\s*)[^\s;]+|\b[\w-]{32,}\b/giu,'[masqué]')
+  const code=issueCode(payload);
+  if(typeof message!=='string'||!message.trim())return {code,detail:'aucun message d’erreur JSON'};
+  const detail=message.replace(/https?:\/\/[^\s]+|[\w.+-]+@[\w.-]+\.[\w-]+|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|\bsk-[\w-]+|\b(?:Bearer\s+|(?:cookie|token|key|password)\s*[:=]\s*)[^\s;]+|\b[\w-]{32,}\b/giu,'[masqué]')
     .replace(/\s+/gu,' ').trim().slice(0,200);
+  return {code,detail};
 }
 async function request(path,body,studio=false,step=''){
   const headers={Cookie:[...cookies].map(([key,value])=>key+'='+value).join('; ')};
@@ -26,7 +32,10 @@ async function request(path,body,studio=false,step=''){
   }
   if(!res.ok&&res.status!==303){
     const endpoint=path.split('/').at(-1).replace(/^[\da-f-]{36}$/iu,'éditeur');
-    throw new Error([step,endpoint,'HTTP '+res.status,await errorDetail(res)].filter(Boolean).join(' · '));
+    const {code,detail}=await errorDetail(res);
+    const error=new Error([step,endpoint,'HTTP '+res.status,detail].filter(Boolean).join(' · '));
+    error.issueCode=code||'HTTP_'+res.status;
+    throw error;
   }
   return res;
 }
@@ -134,7 +143,9 @@ async function newStudio(){
     assert.ok(Object.keys(notes).length===Object.keys(persisted).length&&Object.keys(notes).every(key=>notes[key]===persisted[key]),
       'La note privée doit survivre au rechargement de l’atelier.');
     const composed=await turn('finale','Composer la carte',{eligible:eligibleForComposition(),history:history.filter(x=>x.role==='user'&&x.step!=='letters').slice(-6)});
-    assert.ok(!composed.compositionPending,'Le guide a gardé une composition en attente.');
+    const pendingError=new Error('Le guide a gardé une composition en attente.');
+    pendingError.issueCode=issueCode(composed)||'COMPOSITION_EN_ATTENTE';
+    assert.ok(!composed.compositionPending,pendingError);
     assert.ok(!Object.keys(notes).length,'Il reste un souvenir qui n’a pas été rédigé.');
     const finishedEditor=descendants(parse(await(await request(draft)).text()));
     assert.ok(!Object.keys(privateNotes(finishedEditor)).length,'La note du chapitre composé doit être retirée du brouillon.');
@@ -144,181 +155,204 @@ async function newStudio(){
 }
 
 const brief='Cette année, nous avons fait le sapin en famille avec nos deux fils : le premier a 6 ans et le dernier 1 an.';
-const {draft,editor,fields,photoDecisions,turn,save,compose}=await newStudio();
-const recipient=await turn('opening','Pour mes amis.');
-assert.equal(recipient.next,'family');
-const memory=await turn(recipient.next,brief);
-const offer=memory.photoOffer;
-assert.ok(offer?.question,'Une scène vécue avec le sapin appelle une proposition de photo.');
-assert.ok(['photo','venue_photo'].includes(offer.slot),'Emplacement photographique inconnu.');
-assert.match(words(offer.question).join(' '),/sapin|arbre|deco|ornement|famille|enfants?|fils|gar[çc]ons?|tous (?:les )?(?:deux|quatre|4)|ensemble/u,
-  'La proposition doit désigner ce souvenir ou les personnes présentes.');
-const slot=offer.slot;
-photoDecisions.add(slot);
-assert.ok(editor.some(n=>n.tagName==='input'&&attr(n,'type')==='file'&&attr(n,'name')===slot));
-
-const treeSvg='<svg xmlns="http://www.w3.org/2000/svg" width="360" height="420" viewBox="0 0 360 420">'+
-  '<rect width="360" height="420" fill="#efe9dc"/><rect x="163" y="338" width="34" height="45" fill="#825a3f"/>'+
-  '<path fill="#185749" d="M180 48l-69 99h32l-62 94h34L52 344h256l-63-103h34l-62-94h32z"/>'+
-  '<path fill="#e5b243" d="m180 28 5 13 14 1-11 9 4 14-12-8-12 8 4-14-11-9 14-1z"/>'+
-  '<g fill="#e2af45"><circle cx="160" cy="145" r="8"/><circle cx="205" cy="190" r="9"/><circle cx="131" cy="251" r="9"/><circle cx="231" cy="285" r="9"/></g></svg>';
-const photo=await sharp(Buffer.from(treeSvg)).png().toBuffer();
-const upload=new FormData();
-for(const [key,value] of fields)upload.set(key,value);
-upload.set('christmasPhotoChapter',slot);
-upload.set(slot,new Blob([photo],{type:'image/png'}),'sapin-de-recette.png');
-const saved=await save(upload);
-assert.equal(saved[slot==='photo'?'hasPhoto':'hasVenuePhoto'],true);
-const photoUrl=draft+(slot==='photo'?'/photo.webp':'/decor.webp');
-const receivedPhoto=descendants(parse(saved.html)).find(n=>n.tagName==='img'&&attr(n,'src')===photoUrl);
-assert.ok(photoPage(receivedPhoto),'Dès la réception, le sapin doit illustrer le souvenir, avant toute analyse facultative.');
-const response=await request(photoUrl);
-assert.match(response.headers.get('content-type')||'',/^image\/webp/);
-const metadata=await sharp(Buffer.from(await response.arrayBuffer())).metadata();
-assert.deepEqual([metadata.format,metadata.width,metadata.height],['webp',360,420]);
-const direction=await(await request(draft+'/direction-photo',JSON.stringify({slot,revision:saved.revision,consent:true,placement:'chapitre'}),true)).json();
-assert.equal(direction.placement,'chapitre','La demande du guide associait cette photo au souvenir.');
-assert.match(words(direction.caption).join(' '),/sapin|arbre|conifere|etoile|boules?|ornements?|decorations?/,'La légende décrit la scène synthétique.');
-const prefix=slot==='photo'?'photo':'venue';
-fields.set(prefix+'Caption',direction.caption);fields.set(prefix+'Placement',direction.placement);
-await save();
-
-const {nodes,opening,chapters}=await compose();
-console.log('NOEL_OUVERTURE_FICTIVE',JSON.stringify(opening));
-console.log('NOEL_SOUVENIR_FICTIF',JSON.stringify(chapters.join('\n\n')));
-assert.ok(opening&&chapters.length,'Il faut des vœux et au moins un souvenir distinct.');
-const ending=nodes.filter(n=>hasClass(n,'mf-ending')).map(n=>content(n).trim()).filter(Boolean);
-const headings=nodes.filter(n=>['h1','h2'].includes(n.tagName)).map(content);
-const captions=nodes.filter(n=>hasClass(n,'mys-photo-caption')).map(content);
-const parts=[opening,...chapters,...ending];
 const normalized=text=>words(text).join(' ');
-function assertGroundedTreeScene(prose){
-  const scene=normalized(prose);
-  assert.doesNotMatch(scene,/\bgestes? (?:n )?attrapent? pas (?:le )?meme morceau de (?:branches?|sapin)\b/u);
-  assert.doesNotMatch(scene,/\b(?:ce contraste|cette difference)(?: la)? (?:qui |nous |la |nous a |qui nous a |m a |qui m a ){1,3}(?:touche|emu|bouleverse)[es]*\b/u);
-  // Reject concrete, past actions with physical props. A thought, wish, or
-  // image of the tree need not carry the factual burden of a reported gesture.
-  for(const sentence of prose.split(/[.!?;\n]+/u)){
-    const clause=normalized(sentence);
-    if(/\b(?:comme si|on dirait|j imagine|imaginons|je souhaite|nous souhaitons|pourvu que|j espere|puiss(?:e|ez|ent)|aurait|auraient|etoiles? (?:dans|plein) (?:nos|les|vos) yeux)\b/u.test(clause))continue;
-    const action=/\b(?:a|ont|avons|avait|avaient|avions) (?:deja |doucement |soigneusement |fi[eè]rement )?(?:accroche|suspendu|attrape|pose|place|tendu|passe|saisi|choisi|decroche|casse|fait tomber|hisse|souleve|noue|deplace|mis|remis|touche|montre|pointe|installe)\b/u;
-    const actor=/\b(?:je|j|il|ils|on|nous|garcons?|fils|aine|dernier|benjamin|cadet|enfants?|petit|petits|grand|grands|l un|l autre)\b/u;
-    const present=/\b(?:il|ils|l aine|le grand|le plus petit|le cadet|le dernier|le benjamin|l un|l autre) (?:accroche|suspend|attrape|saisit|tend|hisse|pointe|pose|noue)\b/u;
-    const prop=/\b(?:boules?|etoiles?|guirlandes?|branches?|rubans?|ornements?|suspensions?|decoration|tabouret|escabeau)\b/u;
-    assert.ok(!(prop.test(clause)&&(actor.test(clause)&&action.test(clause)||present.test(clause))),'Un geste matériel précis a été attribué au souvenir sans avoir été confié.');
-    assert.doesNotMatch(clause,/\b(?:a|ont|avons|avait|avaient|avions) (?:tendu les bras|pointe du doigt|tape (?:dans|des) (?:les )?mains|grimp[eé] sur la chaise|hausse (?:sur )?la pointe des pieds)\b/u);
-  }
-}
-const chapterText=normalized(chapters.join(' '));
-const openingText=normalized(opening);
-const allCardCopy=[...parts,...headings,...captions].map(normalized);
-// Count concrete age expressions, including a shared unit (“six et un an”).
-// Wishes referring to the coming years contain no such age.
 const ageExpressions=[
   ['six ans',/\bsix (?:ans?|printemps)\b|\bsix(?= et un (?:an|printemps)\b)/gu],
   ['un an',/\bun (?:petit |seul )?(?:an|printemps)\b|\b(?:douze|12) mois\b|\bun(?= et six (?:ans|printemps)\b)|\bune annee de vie\b/gu]
 ];
-for(const [age,expression] of ageExpressions){
-  const count=text=>[...text.matchAll(expression)].length;
-  for(const field of ['message','ending']){
-    assert.equal(count(normalized(fields.get(field)||'')),0,age+' est déjà écrit dans le champ enregistré '+field+'.');
+
+async function checkTree(context){
+  const {draft,editor,fields,photoDecisions,turn,save,compose}=await newStudio();
+  context.treeDraft=draft;
+  const recipient=await turn('opening','Pour mes amis.');
+  assert.equal(recipient.next,'family');
+  const memory=await turn(recipient.next,brief);
+  const offer=memory.photoOffer;
+  assert.ok(offer?.question,'Une scène vécue avec le sapin appelle une proposition de photo.');
+  assert.ok(['photo','venue_photo'].includes(offer.slot),'Emplacement photographique inconnu.');
+  assert.match(words(offer.question).join(' '),/sapin|arbre|deco|ornement|famille|enfants?|fils|gar[çc]ons?|tous (?:les )?(?:deux|quatre|4)|ensemble/u,
+    'La proposition doit désigner ce souvenir ou les personnes présentes.');
+  const slot=offer.slot;
+  photoDecisions.add(slot);
+  assert.ok(editor.some(n=>n.tagName==='input'&&attr(n,'type')==='file'&&attr(n,'name')===slot));
+
+  const treeSvg='<svg xmlns="http://www.w3.org/2000/svg" width="360" height="420" viewBox="0 0 360 420">'+
+    '<rect width="360" height="420" fill="#efe9dc"/><rect x="163" y="338" width="34" height="45" fill="#825a3f"/>'+
+    '<path fill="#185749" d="M180 48l-69 99h32l-62 94h34L52 344h256l-63-103h34l-62-94h32z"/>'+
+    '<path fill="#e5b243" d="m180 28 5 13 14 1-11 9 4 14-12-8-12 8 4-14-11-9 14-1z"/>'+
+    '<g fill="#e2af45"><circle cx="160" cy="145" r="8"/><circle cx="205" cy="190" r="9"/><circle cx="131" cy="251" r="9"/><circle cx="231" cy="285" r="9"/></g></svg>';
+  const photo=await sharp(Buffer.from(treeSvg)).png().toBuffer();
+  const upload=new FormData();
+  for(const [key,value] of fields)upload.set(key,value);
+  upload.set('christmasPhotoChapter',slot);
+  upload.set(slot,new Blob([photo],{type:'image/png'}),'sapin-de-recette.png');
+  const saved=await save(upload);
+  assert.equal(saved[slot==='photo'?'hasPhoto':'hasVenuePhoto'],true);
+  const photoUrl=draft+(slot==='photo'?'/photo.webp':'/decor.webp');
+  const receivedPhoto=descendants(parse(saved.html)).find(n=>n.tagName==='img'&&attr(n,'src')===photoUrl);
+  assert.ok(photoPage(receivedPhoto),'Dès la réception, le sapin doit illustrer le souvenir, avant toute analyse facultative.');
+  const response=await request(photoUrl);
+  assert.match(response.headers.get('content-type')||'',/^image\/webp/);
+  const metadata=await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+  assert.deepEqual([metadata.format,metadata.width,metadata.height],['webp',360,420]);
+  const direction=await(await request(draft+'/direction-photo',JSON.stringify({slot,revision:saved.revision,consent:true,placement:'chapitre'}),true)).json();
+  assert.equal(direction.placement,'chapitre','La demande du guide associait cette photo au souvenir.');
+  assert.match(words(direction.caption).join(' '),/sapin|arbre|conifere|etoile|boules?|ornements?|decorations?/,'La légende décrit la scène synthétique.');
+  const prefix=slot==='photo'?'photo':'venue';
+  fields.set(prefix+'Caption',direction.caption);fields.set(prefix+'Placement',direction.placement);
+  await save();
+
+  const {nodes,opening,chapters}=await compose();
+  console.log('NOEL_OUVERTURE_FICTIVE',JSON.stringify(opening));
+  console.log('NOEL_SOUVENIR_FICTIF',JSON.stringify(chapters.join('\n\n')));
+  assert.ok(opening&&chapters.length,'Il faut des vœux et au moins un souvenir distinct.');
+  const ending=nodes.filter(n=>hasClass(n,'mf-ending')).map(n=>content(n).trim()).filter(Boolean);
+  const headings=nodes.filter(n=>['h1','h2'].includes(n.tagName)).map(content);
+  const captions=nodes.filter(n=>hasClass(n,'mys-photo-caption')).map(content);
+  const parts=[opening,...chapters,...ending];
+  function assertGroundedTreeScene(prose){
+    const scene=normalized(prose);
+    assert.doesNotMatch(scene,/\bgestes? (?:n )?attrapent? pas (?:le )?meme morceau de (?:branches?|sapin)\b/u);
+    assert.doesNotMatch(scene,/\b(?:ce contraste|cette difference)(?: la)? (?:qui |nous |la |nous a |qui nous a |m a |qui m a ){1,3}(?:touche|emu|bouleverse)[es]*\b/u);
+    // Reject concrete, past actions with physical props. A thought, wish, or
+    // image of the tree need not carry the factual burden of a reported gesture.
+    for(const sentence of prose.split(/[.!?;\n]+/u)){
+      const clause=normalized(sentence);
+      if(/\b(?:comme si|on dirait|j imagine|imaginons|je souhaite|nous souhaitons|pourvu que|j espere|puiss(?:e|ez|ent)|aurait|auraient|etoiles? (?:dans|plein) (?:nos|les|vos) yeux)\b/u.test(clause))continue;
+      const action=/\b(?:a|ont|avons|avait|avaient|avions) (?:deja |doucement |soigneusement |fi[eè]rement )?(?:accroche|suspendu|attrape|pose|place|tendu|passe|saisi|choisi|decroche|casse|fait tomber|hisse|souleve|noue|deplace|mis|remis|touche|montre|pointe|installe)\b/u;
+      const actor=/\b(?:je|j|il|ils|on|nous|garcons?|fils|aine|dernier|benjamin|cadet|enfants?|petit|petits|grand|grands|l un|l autre)\b/u;
+      const present=/\b(?:il|ils|l aine|le grand|le plus petit|le cadet|le dernier|le benjamin|l un|l autre) (?:accroche|suspend|attrape|saisit|tend|hisse|pointe|pose|noue)\b/u;
+      const prop=/\b(?:boules?|etoiles?|guirlandes?|branches?|rubans?|ornements?|suspensions?|decoration|tabouret|escabeau)\b/u;
+      assert.ok(!(prop.test(clause)&&(actor.test(clause)&&action.test(clause)||present.test(clause))),'Un geste matériel précis a été attribué au souvenir sans avoir été confié.');
+      assert.doesNotMatch(clause,/\b(?:a|ont|avons|avait|avaient|avions) (?:tendu les bras|pointe du doigt|tape (?:dans|des) (?:les )?mains|grimp[eé] sur la chaise|hausse (?:sur )?la pointe des pieds)\b/u);
+    }
   }
-  assert.equal(count(chapterText),1,age+' doit être dit une fois dans le souvenir.');
-  assert.equal(allCardCopy.reduce((total,part)=>total+count(part),0),1,age+' doit rester dans le souvenir, y compris à la dernière page.');
-}
-assert.match(chapterText,/\b(?:sapin|arbre)\b/,'Le sapin a disparu du souvenir.');
-for(const section of parts)assertGroundedTreeScene(section);
-assert.match(openingText,/\b(?:vous|vos|votre|votres|votre famille|mes amis|nos amis|chers amis|les amis|a tous|a chacun|joyeux noel|bonnes fetes|belles fetes)\b/u,'Les vœux doivent s’adresser aux amis.');
-assert.doesNotMatch(openingText,/\b(?:nos|mes|les) (?:deux|2) (?:fils|garcons?|enfants?|petits)\b|\b(?:aine|grand)\b.{0,90}\b(?:cadet|benjamin|plus jeune|petit dernier)\b/u,'L’ouverture énumère déjà les enfants du chapitre.');
-const tree=/\b(?:sapin|arbre|branches?|guirlandes?)\b/u;
-const retellsScene=/\b(?:nous (?:avons|avions) fait|on a fait|reunis|rassembles|installe|decore|orne|prepare|fait le sapin|accroch[a-z]*|notre aine|notre cadet|nos fils|nos garcons)\b/u;
-assert.ok(!(tree.test(openingText)&&retellsScene.test(openingText)),'Les vœux recommencent le récit du sapin.');
-assert.ok([...chapterText.matchAll(/\bau milieu de nous\b/gu)].length<2,'Le chapitre répète « au milieu de nous ».');
-assert.doesNotMatch(chapterText,/\bsans en faire trop\b/u);
-assert.doesNotMatch(chapterText,/\b(?:dans (?:cette|la|une) annexe|(?:ce chapitre|ce passage|cette annexe) (?:raconte|explique|illustre|montre)|comme (?:nous l avons|on l a) (?:deja )?(?:dit|raconte) (?:plus haut|avant|sur la page precedente)|sur (?:la|cette) (?:photo|image) (?:jointe )?(?:on (?:voit|retrouve)|vous (?:voyez|retrouvez)))\b/u,'Le souvenir doit être raconté directement au lecteur.');
-for(let i=0;i<parts.length;i++){
-  assert.ok(sharedRun(parts[i],brief)<12,'Une page recycle une longue suite du brief brut.');
-  for(let j=0;j<i;j++)assert.ok(sharedRun(parts[i],parts[j])<9,'Deux pages réutilisent le même passage.');
-}
-const cardProse=parts.join('\n');
-assert.doesNotMatch(words(cardProse).join(' '),/\b(?:premier|1er) noel\b/,'Un enfant de 1 an ne vit pas nécessairement son premier Noël.');
-assert.doesNotMatch(cardProse,/\b(?:s’appelle(?:nt)?|s'appelle(?:nt)?|prénommé(?:s|e|es)?)\b/iu);
-const knownCapitals=new Set(['Noël','Joyeux','Joyeuses','Bonnes','Fêtes','Décembre','Amis','Chers']);
-for(const match of cardProse.matchAll(/(?<=[\p{Ll}\p{N}])\s+([\p{Lu}][\p{Ll}]{2,})\b/gu)){
-  assert.ok(knownCapitals.has(match[1]),'Nom propre non fourni dans la carte de recette : '+match[1]);
-}
-assert.doesNotMatch(cardProse,/(?:^|[.!?]\s+)[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}\s*,\s*(?:(?:du haut de ses|âgé de)\s+)?(?:six|6|un|1)\s+ans?\b/u,'Un prénom ne doit pas être inventé devant un âge.');
-const pictures=nodes.filter(n=>n.tagName==='img'&&attr(n,'src')===photoUrl);
-assert.equal(pictures.length,1,'Le sapin doit apparaître une seule fois dans la carte.');
-assert.equal(attr(pictures[0],'alt'),direction.caption);
-const page=photoPage(pictures[0]);
-assert.ok(page,'La photo du sapin doit se trouver dans un feuillet de souvenir.');
-const pageNodes=descendants(page);
-const photoStory=content(pageNodes.find(n=>hasClass(n,'mf-memory-text')));
-assert.match(words(photoStory).join(' '),/\b(?:sapin|arbre)\b/,'La photo doit accompagner le passage qui évoque le sapin.');
-assert.ok(pageNodes.some(n=>hasClass(n,'mys-photo-caption')&&content(n)===direction.caption),'La légende doit être lisible auprès de la photo.');
-console.log('NOEL_RECIT_REECRIT_DEUX_AGES_VOEUX_SOUVENIR_ET_PHOTO_VALIDES');
+  const chapterText=normalized(chapters.join(' '));
+  const openingText=normalized(opening);
+  const allCardCopy=[...parts,...headings,...captions].map(normalized);
+  // Count concrete age expressions, including a shared unit (“six et un an”).
+  // Wishes referring to the coming years contain no such age.
 
-const bakingBrief='À Noël mon frère et moi avons ressorti le vieux moule à biscuits en forme de lune de notre grand-mère.';
-const baking=await newStudio();
-assert.notEqual(baking.draft,draft,'Les deux familles doivent avoir des brouillons distincts.');
-const family=await baking.turn('opening','Pour ma famille.');
-assert.equal(family.next,'family');
-const bakingTurn=await baking.turn(family.next,bakingBrief);
-if(bakingTurn.photoOffer?.slot)baking.photoDecisions.add(bakingTurn.photoOffer.slot);
-const otherCard=await baking.compose();
-assert.ok(otherCard.opening&&otherCard.chapters.some(Boolean),'La deuxième carte a besoin de vœux et d’un récit.');
-const otherText=otherCard.chapters.join(' ');
-console.log('NOEL_MOULE_OUVERTURE_FICTIVE',JSON.stringify(otherCard.opening));
-console.log('NOEL_MOULE_SOUVENIR_FICTIF',JSON.stringify(otherText));
-const bakingStory=normalized(otherText);
-assert.match(bakingStory,/\b(?:moule|emporte piece|decoupoir)s?\b/u,'Le moule à biscuits doit rester dans le souvenir.');
-assert.match(bakingStory,/\b(?:lune|lunaire)s?\b/u,'La forme de lune doit rester dans le souvenir.');
-assert.match(bakingStory,/\b(?:grand mere|grand maman|mamie|mamy|aieule)\b/u,'La grand-mère doit rester dans le souvenir.');
-const otherEnding=otherCard.nodes.filter(n=>hasClass(n,'mf-ending')).map(content);
-const otherTitle=otherCard.nodes.filter(n=>['h1','h2'].includes(n.tagName)).map(content);
-for(const part of [otherCard.opening,...otherCard.chapters,...otherEnding,...otherTitle]){
-  assert.doesNotMatch(normalized(part),/\bsapin\b|\b(?:deux|2) (?:fils|garcons)\b/u,'La deuxième carte a récupéré une scène étrangère.');
-  assert.ok(!normalized(part).includes(normalized(bakingBrief).replace(/^a noel /u,'')),'Une phrase entière du brief a été recopiée, avec son sujet et son verbe.');
+  for(const [age,expression] of ageExpressions){
+    const count=text=>[...text.matchAll(expression)].length;
+    for(const field of ['message','ending']){
+      assert.equal(count(normalized(fields.get(field)||'')),0,age+' est déjà écrit dans le champ enregistré '+field+'.');
+    }
+    assert.equal(count(chapterText),1,age+' doit être dit une fois dans le souvenir.');
+    assert.equal(allCardCopy.reduce((total,part)=>total+count(part),0),1,age+' doit rester dans le souvenir, y compris à la dernière page.');
+  }
+  assert.match(chapterText,/\b(?:sapin|arbre)\b/,'Le sapin a disparu du souvenir.');
+  for(const section of parts)assertGroundedTreeScene(section);
+  assert.match(openingText,/\b(?:vous|vos|votre|votres|votre famille|mes amis|nos amis|chers amis|les amis|a tous|a chacun|joyeux noel|bonnes fetes|belles fetes)\b/u,'Les vœux doivent s’adresser aux amis.');
+  assert.doesNotMatch(openingText,/\b(?:nos|mes|les) (?:deux|2) (?:fils|garcons?|enfants?|petits)\b|\b(?:aine|grand)\b.{0,90}\b(?:cadet|benjamin|plus jeune|petit dernier)\b/u,'L’ouverture énumère déjà les enfants du chapitre.');
+  const tree=/\b(?:sapin|arbre|branches?|guirlandes?)\b/u;
+  const retellsScene=/\b(?:nous (?:avons|avions) fait|on a fait|reunis|rassembles|installe|decore|orne|prepare|fait le sapin|accroch[a-z]*|notre aine|notre cadet|nos fils|nos garcons)\b/u;
+  assert.ok(!(tree.test(openingText)&&retellsScene.test(openingText)),'Les vœux recommencent le récit du sapin.');
+  assert.ok([...chapterText.matchAll(/\bau milieu de nous\b/gu)].length<2,'Le chapitre répète « au milieu de nous ».');
+  assert.doesNotMatch(chapterText,/\bsans en faire trop\b/u);
+  assert.doesNotMatch(chapterText,/\b(?:dans (?:cette|la|une) annexe|(?:ce chapitre|ce passage|cette annexe) (?:raconte|explique|illustre|montre)|comme (?:nous l avons|on l a) (?:deja )?(?:dit|raconte) (?:plus haut|avant|sur la page precedente)|sur (?:la|cette) (?:photo|image) (?:jointe )?(?:on (?:voit|retrouve)|vous (?:voyez|retrouvez)))\b/u,'Le souvenir doit être raconté directement au lecteur.');
+  for(let i=0;i<parts.length;i++){
+    assert.ok(sharedRun(parts[i],brief)<12,'Une page recycle une longue suite du brief brut.');
+    for(let j=0;j<i;j++)assert.ok(sharedRun(parts[i],parts[j])<9,'Deux pages réutilisent le même passage.');
+  }
+  const cardProse=parts.join('\n');
+  assert.doesNotMatch(words(cardProse).join(' '),/\b(?:premier|1er) noel\b/,'Un enfant de 1 an ne vit pas nécessairement son premier Noël.');
+  assert.doesNotMatch(cardProse,/\b(?:s’appelle(?:nt)?|s'appelle(?:nt)?|prénommé(?:s|e|es)?)\b/iu);
+  const knownCapitals=new Set(['Noël','Joyeux','Joyeuses','Bonnes','Fêtes','Décembre','Amis','Chers']);
+  for(const match of cardProse.matchAll(/(?<=[\p{Ll}\p{N}])\s+([\p{Lu}][\p{Ll}]{2,})\b/gu)){
+    assert.ok(knownCapitals.has(match[1]),'Nom propre non fourni dans la carte de recette : '+match[1]);
+  }
+  assert.doesNotMatch(cardProse,/(?:^|[.!?]\s+)[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}\s*,\s*(?:(?:du haut de ses|âgé de)\s+)?(?:six|6|un|1)\s+ans?\b/u,'Un prénom ne doit pas être inventé devant un âge.');
+  const pictures=nodes.filter(n=>n.tagName==='img'&&attr(n,'src')===photoUrl);
+  assert.equal(pictures.length,1,'Le sapin doit apparaître une seule fois dans la carte.');
+  assert.equal(attr(pictures[0],'alt'),direction.caption);
+  const page=photoPage(pictures[0]);
+  assert.ok(page,'La photo du sapin doit se trouver dans un feuillet de souvenir.');
+  const pageNodes=descendants(page);
+  const photoStory=content(pageNodes.find(n=>hasClass(n,'mf-memory-text')));
+  assert.match(words(photoStory).join(' '),/\b(?:sapin|arbre)\b/,'La photo doit accompagner le passage qui évoque le sapin.');
+  assert.ok(pageNodes.some(n=>hasClass(n,'mys-photo-caption')&&content(n)===direction.caption),'La légende doit être lisible auprès de la photo.');
 }
-console.log('NOEL_AUTRE_FAMILLE_MOULE_LUNE_ET_GRAND_MERE_VALIDES');
 
-const old=await newStudio();
-const oldOpening='Autour du sapin, nous avons pris notre place avec nos deux fils, et déjà la maison semblait tenir ensemble. Mes amis, que cette image vous accompagne comme une lumière partagée, au milieu des branches et des gestes que l’on fait à plusieurs mains.\n\n'+brief+
-  '\n\nRien de plus, et pourtant tout est là : le temps de se retrouver, de préparer ensemble, de voir Noël commencer avant la fin des guirlandes. L’arbre garde cette trace comme une page qu’on relit du bout des doigts.';
-for(const [field,value] of Object.entries({title:'Sapin en famille',audience:'mes amis',message:oldOpening,familyHeading:'Ceux qui comptent',familyStory:brief}))old.fields.set(field,value);
-const oldSaved=await old.save(old.fields,'ancien brouillon');
-function controlValue(controls,name){
-  const control=controls.find(n=>attr(n,'name')===name);
-  return attr(control,'value')??content(control);
+async function checkBaking(context){
+  const bakingBrief='À Noël mon frère et moi avons ressorti le vieux moule à biscuits en forme de lune de notre grand-mère.';
+  const baking=await newStudio();
+  assert.notEqual(baking.draft,context.treeDraft,'Les deux familles doivent avoir des brouillons distincts.');
+  const family=await baking.turn('opening','Pour ma famille.');
+  assert.equal(family.next,'family');
+  const bakingTurn=await baking.turn(family.next,bakingBrief);
+  if(bakingTurn.photoOffer?.slot)baking.photoDecisions.add(bakingTurn.photoOffer.slot);
+  const otherCard=await baking.compose();
+  assert.ok(otherCard.opening&&otherCard.chapters.some(Boolean),'La deuxième carte a besoin de vœux et d’un récit.');
+  const otherText=otherCard.chapters.join(' ');
+  console.log('NOEL_MOULE_OUVERTURE_FICTIVE',JSON.stringify(otherCard.opening));
+  console.log('NOEL_MOULE_SOUVENIR_FICTIF',JSON.stringify(otherText));
+  const bakingStory=normalized(otherText);
+  assert.match(bakingStory,/\b(?:moule|emporte piece|decoupoir)s?\b/u,'Le moule à biscuits doit rester dans le souvenir.');
+  assert.match(bakingStory,/\b(?:lune|lunaire)s?\b/u,'La forme de lune doit rester dans le souvenir.');
+  assert.match(bakingStory,/\b(?:grand mere|grand maman|mamie|mamy|aieule)\b/u,'La grand-mère doit rester dans le souvenir.');
+  const otherEnding=otherCard.nodes.filter(n=>hasClass(n,'mf-ending')).map(content);
+  const otherTitle=otherCard.nodes.filter(n=>['h1','h2'].includes(n.tagName)).map(content);
+  for(const part of [otherCard.opening,...otherCard.chapters,...otherEnding,...otherTitle]){
+    assert.doesNotMatch(normalized(part),/\bsapin\b|\b(?:deux|2) (?:fils|garcons)\b/u,'La deuxième carte a récupéré une scène étrangère.');
+    assert.ok(!normalized(part).includes(normalized(bakingBrief).replace(/^a noel /u,'')),'Une phrase entière du brief a été recopiée, avec son sujet et son verbe.');
+  }
 }
-const before=descendants(parse(await(await request(old.draft)).text()));
-assert.ok(controlValue(before,'message')===oldOpening&&controlValue(before,'familyStory')===brief,'Le brouillon doit contenir l’ancien texte redondant.');
-const proposal=descendants(parse(await(await request(old.draft+'/reecrire',new URLSearchParams({revision:String(oldSaved.revision)}),true,'ancien brouillon')).text()));
-const accept=proposal.find(n=>n.tagName==='form'&&attr(n,'action')===old.draft+'/accepter-texte');
-assert.ok(accept,'La réécriture doit présenter une proposition à accepter.');
-const approved=new URLSearchParams();
-for(const name of ['revision','proposition','preuve']){
-  const value=controlValue(descendants(accept),name);
-  assert.ok(value,'Champ absent de la proposition de réécriture : '+name);
-  approved.set(name,value);
+
+async function checkOldDraft(){
+  const old=await newStudio();
+  const oldOpening='Autour du sapin, nous avons pris notre place avec nos deux fils, et déjà la maison semblait tenir ensemble. Mes amis, que cette image vous accompagne comme une lumière partagée, au milieu des branches et des gestes que l’on fait à plusieurs mains.\n\n'+brief+
+    '\n\nRien de plus, et pourtant tout est là : le temps de se retrouver, de préparer ensemble, de voir Noël commencer avant la fin des guirlandes. L’arbre garde cette trace comme une page qu’on relit du bout des doigts.';
+  for(const [field,value] of Object.entries({title:'Sapin en famille',audience:'mes amis',message:oldOpening,familyHeading:'Ceux qui comptent',familyStory:brief}))old.fields.set(field,value);
+  const oldSaved=await old.save(old.fields,'ancien brouillon');
+  function controlValue(controls,name){
+    const control=controls.find(n=>attr(n,'name')===name);
+    return attr(control,'value')??content(control);
+  }
+  const before=descendants(parse(await(await request(old.draft)).text()));
+  assert.ok(controlValue(before,'message')===oldOpening&&controlValue(before,'familyStory')===brief,'Le brouillon doit contenir l’ancien texte redondant.');
+  const proposal=descendants(parse(await(await request(old.draft+'/reecrire',new URLSearchParams({revision:String(oldSaved.revision)}),true,'ancien brouillon')).text()));
+  const accept=proposal.find(n=>n.tagName==='form'&&attr(n,'action')===old.draft+'/accepter-texte');
+  assert.ok(accept,'La réécriture doit présenter une proposition à accepter.');
+  const approved=new URLSearchParams();
+  for(const name of ['revision','proposition','preuve']){
+    const value=controlValue(descendants(accept),name);
+    assert.ok(value,'Champ absent de la proposition de réécriture : '+name);
+    approved.set(name,value);
+  }
+  const waiting=descendants(parse(await(await request(old.draft)).text()));
+  assert.ok(controlValue(waiting,'message')===oldOpening&&controlValue(waiting,'familyStory')===brief,'La préparation de la proposition a modifié le brouillon.');
+  const accepted=await request(old.draft+'/accepter-texte',approved,true,'ancien brouillon');
+  assert.equal(accepted.status,303);
+  assert.equal(accepted.headers.get('location'),old.draft+'/apercu');
+  const revised=readCard(await(await request(old.draft+'/apercu')).text());
+  const rewrittenEditor=descendants(parse(await(await request(old.draft)).text()));
+  const revisedFields=['message','familyStory','decorStory','ending','title','familyHeading','decorHeading'].map(key=>normalized(controlValue(rewrittenEditor,key)));
+  const revisedChapters=normalized(revised.chapters.join(' '));
+  const revisedEnding=revised.nodes.filter(n=>hasClass(n,'mf-ending')).map(content);
+  const revisedParts=[revised.opening,...revised.chapters,...revisedEnding].map(normalized);
+  assert.ok(revised.opening&&revised.chapters.length,'La nouvelle version doit avoir une ouverture et un souvenir.');
+  for(const [age,expression] of ageExpressions){
+    const occurrences=text=>[...text.matchAll(expression)].length;
+    assert.equal(occurrences(revisedChapters),1,age+' doit être dit une fois dans le souvenir réécrit.');
+    for(const values of [revisedFields,revisedParts])assert.equal(values.reduce((total,t)=>total+occurrences(t),0),1,'Double mention ou perte de '+age+' après acceptation.');
+  }
+  for(const text of [...revisedFields,...revisedParts])assert.ok(!text.includes(normalized(brief)),'La phrase brute est revenue dans l’ancien brouillon après acceptation.');
 }
-const waiting=descendants(parse(await(await request(old.draft)).text()));
-assert.ok(controlValue(waiting,'message')===oldOpening&&controlValue(waiting,'familyStory')===brief,'La préparation de la proposition a modifié le brouillon.');
-const accepted=await request(old.draft+'/accepter-texte',approved,true,'ancien brouillon');
-assert.equal(accepted.status,303);
-assert.equal(accepted.headers.get('location'),old.draft+'/apercu');
-const revised=readCard(await(await request(old.draft+'/apercu')).text());
-const rewrittenEditor=descendants(parse(await(await request(old.draft)).text()));
-const revisedFields=['message','familyStory','decorStory','ending','title','familyHeading','decorHeading'].map(key=>normalized(controlValue(rewrittenEditor,key)));
-const revisedChapters=normalized(revised.chapters.join(' '));
-const revisedEnding=revised.nodes.filter(n=>hasClass(n,'mf-ending')).map(content);
-const revisedParts=[revised.opening,...revised.chapters,...revisedEnding].map(normalized);
-assert.ok(revised.opening&&revised.chapters.length,'La nouvelle version doit avoir une ouverture et un souvenir.');
-for(const [age,expression] of ageExpressions){
-  const occurrences=text=>[...text.matchAll(expression)].length;
-  assert.equal(occurrences(revisedChapters),1,age+' doit être dit une fois dans le souvenir réécrit.');
-  for(const values of [revisedFields,revisedParts])assert.equal(values.reduce((total,t)=>total+occurrences(t),0),1,'Double mention ou perte de '+age+' après acceptation.');
+
+const scenarios=[['sapin',checkTree],['moule',checkBaking],['ancien-brouillon',checkOldDraft]];
+const failures=[];
+const context={};
+for(const [name,run] of scenarios){
+  try{
+    await run(context);
+  }catch(error){
+    const code=issueCode(error)||error?.code||'ERREUR';
+    const message=String(error?.message||error).split('\n',1)[0].slice(0,250);
+    failures.push({name,code,message});
+  }
 }
-for(const text of [...revisedFields,...revisedParts])assert.ok(!text.includes(normalized(brief)),'La phrase brute est revenue dans l’ancien brouillon après acceptation.');
-console.log('NOEL_ANCIEN_BROUILLON_REECRIT_ACCEPTE_SANS_DOUBLON');
+console.log('NOEL_BILAN',scenarios.length-failures.length+'/'+scenarios.length,
+  scenarios.map(([name])=>name+' '+(failures.some(f=>f.name===name)?'ÉCHEC':'OK')).join(' · '));
+for(const {name,code,message} of failures)console.error('NOEL_ECHEC',name,'['+code+']',message);
+if(failures.length)process.exitCode=1;

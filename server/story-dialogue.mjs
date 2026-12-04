@@ -190,20 +190,32 @@ function hasPredicate(tokens){
   const words=tokens.join(' ');
   // Preserve the accent in « à musique », which is not the auxiliary « a ».
   if(/\b(?:ai|avons|sommes|étions|avions|étaient|avait|avaient|sera|seront|serons|ferons|était|sont|serait|aurait)\b/u.test(words))return true;
+  if(/(?:^| )[\p{L}]{2,} a (?:(?:déjà|presque|seulement|tout juste) )?(?:\d{1,3}|[\p{L}]+(?: [\p{L}]+){0,2}) (?:ans?|mois)(?: |$)/u.test(words))return true;
   if(/(?:^| )(?:a|ont|est) (?:déjà |ensemble )?[\p{L}]+(?:é|ée|és|ées|i|is|ie|u|us|ue)(?: |$)/u.test(words))return true;
   if(/(?:^| )(?:je|j|tu|il|elle|on|ils|elles) (?:(?:ne|n|l|le|la|les|me|te|se|s|y|en|lui|nous|vous) )*(?:a|est|ont|[\p{L}]{2,}(?:e|es|ent|it|ait|is|ut|irai|era))(?: |$)/u.test(words))return true;
   if(/(?:^| )(?:nous [\p{L}]{3,}ons|vous [\p{L}]{3,}ez)(?: |$)/u.test(words))return true;
   return /(?:^| )[\p{L}]{3,} (?:connaît|chante|pose|décore|reconnaît|apporte|accroche|écoute|raconte|revient|ressort) (?:la|le|les|notre|nos|son|sa|ses|un|une)(?: |$)/u.test(words);
+}
+// A changed verb can split an almost word-for-word sentence into two runs.
+// Compare its frame on both sides of the edit, not just its longest object.
+function keepsSentenceFrame(words,candidate){
+  if(words.length<9||candidate.length<9)return false;
+  let prefix=0,suffix=0;
+  while(prefix<words.length&&words[prefix]===candidate[prefix])prefix++;
+  while(suffix<Math.min(words.length,candidate.length)-prefix&&words.at(-1-suffix)===candidate.at(-1-suffix))suffix++;
+  return prefix>=3&&suffix>=3&&(prefix+suffix)>=Math.max(words.length,candidate.length)*.75;
 }
 function copiesClientSentence(source,text){
   if(!source||!text)return false;
   const written=textWords(text);
   if(written.length<4)return false;
   if(textWords(source).join(' ')===written.join(' '))return true;
+  const printedSentences=[...sentences.segment(text)].map(({segment})=>textWords(segment));
   for(const {segment} of sentences.segment(source)){
     const original=segment.toLowerCase().normalize('NFC').match(/[\p{L}\d]+/gu)||[];
     const words=original.map(word=>plain(word).replace(/œ/g,'oe'));
     if(words.length<5)continue;
+    if(hasPredicate(original)&&printedSentences.some(candidate=>keepsSentenceFrame(words,candidate)))return true;
     for(let i=0;i<words.length-4;i++){
       for(let j=0;j<written.length-4;j++){
         if(words[i]!==written[j]||i&&j&&words[i-1]===written[j-1])continue;
@@ -377,7 +389,7 @@ function writingIssues(data,proposed,allowed){
     }
     if(filler(value)||metaCopy(value))issues.push(key+' contient une formule de remplissage. Repars de ce que la famille a confié.');
     if(source.some(note=>copiesClientSentence(note,value)&&!quoted.some(request=>copiesClientSentence(request,note)))){
-      issues.push(key+' reprend une phrase du brief. Fais-en une nouvelle phrase à lire aux proches sans perdre les faits.');
+      issues.push(key+' reprend une phrase du brief. Change vraiment sa construction et son point de vue, pas seulement son début ou son verbe. Tu peux conserver le nom précis d’un objet.');
     }
     if(final&&!source.length&&['familyStory','decorStory'].includes(key)&&data.current[key]&&
        copiesClientSentence(data.current[key],data.current.message)&&copiesClientSentence(data.current[key],value)){
@@ -458,7 +470,12 @@ async function openaiTurn(data,{env,fetchImpl},revision=null){
 }
 function privateSource(data,field){
   const previous=data.deferredStories?.[field]||'';
-  if(data.step==='finale')return previous||data.current[field]||'';
+  if(data.step==='finale'){
+    if(previous)return previous;
+    const saved=data.current[field]||'';
+    const original=data.history.findLast(item=>item.role==='user'&&copiesClientSentence(item.text,saved));
+    return original?.text||saved;
+  }
   const latest=clean(data.message,2000);
   if(!previous||previous===latest||previous.split('\n').includes(latest))return previous||latest;
   const earlier=clean(previous,Math.max(0,1999-Array.from(latest).length));
