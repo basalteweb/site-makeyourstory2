@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanWinterNotes,storyMode,storyTurn,storyTurnInput} from '../server/story-dialogue.mjs';
+import {cleanWinterNotes,storyMode,storyTurn as composeTurn,storyTurnInput} from '../server/story-dialogue.mjs';
+const storyTurn=(data,options)=>composeTurn(data,{reviewFidelity:async()=>({}),...options});
 const demo={MYS_DIALOGUE_TRANSCRIPTION:'demo'};
 test('mode démo : deux souvenirs distincts, reprise libre du second sans toucher au premier',async()=>{
   assert.equal(storyMode({}),null);
@@ -640,4 +641,59 @@ test('la voix du parent peut souhaiter garder un souvenir sans imprimer une cons
     assert.equal(opts.calls,2);assert.match(diagnostics.join(' '),/consigne de rédaction/);
     assert.equal(output.patch.familyStory,good);
   }
+});
+test('des gens dans le souvenir ne donnent pas le nombre des lecteurs',async()=>{
+  for(const [count,recipients] of [['quatre','Pour mes 4 amis.'],['douze','C’est pour mes douze collègues.'],['vingt-trois','Les destinataires seront 23.']]){
+    const greeting='Joyeuses fêtes à vous '+count+' !';
+    const good='Joyeuses fêtes à vous qui ouvrez cette carte !';
+    for(const known of [false,true]){
+      const raw={step:'finale',message:'Composer la carte',eligible:['message'],history:[{role:'user',text:known?recipients:'Pour mes amis.'},{role:'user',text:'Pour préparer la fête nous étions quatre.'}]};
+      const current={familyStory:'La veille, nous avons préparé la fête à quatre.'};
+      const options=christmasModel([{patch:{message:greeting}},{patch:{message:good}}]);
+      const result=await storyTurn(storyTurnInput(raw,current),options);
+      assert.equal(options.calls,known?1:2);assert.equal(result.patch.message,known?greeting:good);
+    }
+  }
+  const words='Nous gardons pour vous deux places à notre table.';
+  const opts=christmasModel([{patch:{message:words}}]);
+  const result=await storyTurn(storyTurnInput({step:'finale',message:'Composer la carte',eligible:['message']},{message:words}),opts);
+  assert.equal(opts.calls,1);assert.equal(result.patch.message,words);
+});
+test('le choix de destinataire ne termine pas le récit comme une réplique collée',async()=>{
+  const prose='Le vieux moule de notre grand-mère est une lune. Mon frère et moi le retrouvons pour Noël.';
+  const current={familyStory:prose,audience:'mes amis'};
+  const raw={step:'finale',message:'Composer la carte',eligible:['familyStory']};
+  const options=christmasModel([{patch:{familyStory:prose+' Pour mes amis.'}},{patch:{familyStory:prose}}]);
+  const result=await storyTurn(storyTurnInput(raw,current),options);
+  assert.equal(options.calls,2);assert.equal(result.patch.familyStory,prose);
+  const dedication='Pour mes amis, je voudrais une enveloppe assez grande pour une étreinte.';
+  const keep=christmasModel([{patch:{message:dedication}}]);
+  const greeting=await storyTurn(storyTurnInput({...raw,eligible:['message']},current),keep);
+  assert.equal(keep.calls,1);assert.equal(greeting.patch.message,dedication);
+});
+test('les gestes restent liés au témoignage malgré les incises d’âge et les pronoms',async()=>{
+  const source='À Noël mon frère et moi avons ressorti le vieux moule à biscuits en forme de lune de notre grand-mère.';
+  const baking='Les croissants de lune, chez nous, ont une histoire. Le moule vient de notre grand-mère et mon frère et moi l’avons ressorti.';
+  const examples=[
+    [treeNote,'Le grand, 6 ans, choisissait les boules comme un chef et le petit, 1 an, tendait déjà les mains vers les branches en riant.',treeChapter],
+    [source,'Mon frère l’a pris dans sa main, puis il me l’a tendu sans un mot.',baking],
+    [source,'Mon frère et moi avons ouvert le tiroir du buffet.',baking]
+  ];
+  for(const [note,bad,good] of examples){
+    for(const step of ['family','finale']){
+      const current={familyStory:bad,message:'À vous, les amis, joyeux Noël !'};
+      const raw=step==='family'?{step,message:note}:{step,message:'Composer la carte',eligible:['familyStory'],history:[{role:'user',text:note}]};
+      const diagnostics=[];
+      const opts=christmasModel([{patch:{familyStory:bad}},{patch:{familyStory:good}}],(input,attempt)=>{
+        if(attempt)diagnostics.push(...input.pointsAReprendre);
+      });
+      const result=await storyTurn(storyTurnInput(raw,current),opts);
+      assert.equal(opts.calls,2);assert.match(diagnostics.join(' '),/geste à un enfant ou à un proche/);assert.equal(result.patch.familyStory,good);
+    }
+  }
+  const trueStory='Mon frère m’a tendu le moule. C’est tout un Noël que j’avais alors entre les mains.';
+  const trueSource='Mon frère me tend le moule de Mamie au moment de préparer les biscuits.';
+  const accepted=christmasModel([{patch:{familyStory:trueStory}}]);
+  const result=await storyTurn(storyTurnInput({step:'family',message:trueSource},{}),accepted);
+  assert.equal(accepted.calls,1);assert.equal(result.patch.familyStory,trueStory);
 });

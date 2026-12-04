@@ -2,6 +2,21 @@
 const weddingRevealObservers=new WeakMap();
 const form=document.querySelector('[data-mys-draft-form]');
 const chapterPhotoFiles=new WeakSet();
+const winterOriginalFields=['message','familyStory','decorStory'];
+function editWinterOriginal(field,text){
+  const control=form?.elements.namedItem('winterOriginalEdit');
+  if(!control||!winterOriginalFields.includes(field))return;
+  const edit=JSON.parse(control.value||'{}');
+  if(text)edit.add={field,text:Array.from(text.trim()).slice(0,2000).join('')};
+  else{
+    edit.clear=[...new Set([...(edit.clear||[]),field])];
+    if(edit.add?.field===field)delete edit.add;
+  }
+  const value=JSON.stringify(edit);
+  if(control.value===value)return;
+  control.value=value;
+  control.dispatchEvent(new Event('input',{bubbles:true}));
+}
 let flushDraftChanges=async()=>true;
 if(form){
   const revision=form.elements.revision;
@@ -82,6 +97,8 @@ if(form){
         if(!response.ok||!Number.isInteger(data.revision)||media.some(({slot,file})=>file&&data[slot.flag]!==true))throw new Error(data.error||'Brouillon non enregistré.');
         revision.value=String(data.revision);
         synced=captured;
+        const originals=form.elements.namedItem('winterOriginalEdit');
+        if(originals&&originals.value===payload.get('winterOriginalEdit'))originals.value='{}';
         for(const {slot,file,removed,epoch} of media){
           if(file||removed)slot.version=revision.value;
           // A later selection or removal must survive this older response.
@@ -131,6 +148,7 @@ if(form){
   form.addEventListener('input',event=>{
     const element=event.target;
     if(!element.name||element.name==='revision'||slots.some(slot=>[slot.name,slot.remove].includes(element.name)))return;
+    if(event.isTrusted&&winterOriginalFields.includes(element.name))editWinterOriginal(element.name);
     change++;
     queue();
   });
@@ -729,6 +747,8 @@ if(storyGuide&&form){
         }
         data=await answer.json();
         if(!data||typeof data.reply!=='string')throw new Error('Réponse invalide');
+        const sourceField=noel&&!skip&&!label&&winterOriginalFields.includes(data.originalField)?data.originalField:'';
+        const sourceUnchanged=sourceField&&form.elements.namedItem(sourceField)?.value===before.get(sourceField);
         let protectedEdits=0;
         const written=[];
         for(const [key,value] of Object.entries(data.patch||{})){
@@ -748,6 +768,7 @@ if(storyGuide&&form){
           if(value===before.get(key)?.trim()&&!manualEdits.has(key)&&(!value||guidedWrites.get(key)===value||winterSources()[key]))
             setWinterSource(key,note.source.trim());
         }
+        if(sourceUnchanged)editWinterOriginal(sourceField,text);
         pendingTurn={text,selected,data,written,protectedEdits};
       }
       // A turn is announced only once its proposed text is actually saved.

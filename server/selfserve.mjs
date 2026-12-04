@@ -38,6 +38,53 @@ const cookieOptions = (config) => ({ httpOnly:true, secure:config.live, sameSite
 const pathTo = (id) => `/creer/brouillons/${id}`;
 const publicTo = (key) => `/i/${key}`;
 const photoTwoName = template => template==='joyeuses-fetes'?'decor.webp':'lieu.webp';
+const originalFields=['message','familyStory','decorStory'];
+const originalText=text=>typeof text==='string'?Array.from(text.trim().normalize('NFC')).slice(0,2000).join(''):'';
+const originalWords=text=>text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const winterChoices=new Set(Object.values(storySteps).flatMap(step=>(step.choices||[]).flat().map(originalWords)));
+
+function isWinterAccount(field,text){
+  if(!originalFields.includes(field)||!text)return false;
+  const words=originalWords(text);
+  if(words.split(' ').length<3&&!/^(?:chez|avec) [\p{L}]+$/u.test(words)||winterChoices.has(words))return false;
+  if(/^(?:oui|non|non merci|c est tout|c est bon|rien de plus|pas d autre (?:detail|souvenir)|aucun autre (?:detail|souvenir)|je (?:ne )?sais (?:pas|plus)|je n ai (?:plus )?(?:rien|pas d idee)|j ai fini|je passe|on (?:passe|continue)|pour (?:mes|nos|les) amis|pour (?:ma|notre) famille)$/.test(words))return false;
+  if(/^(?:passer|terminer|composer|voir|ouvrir|reecrire|reformuler|proposez moi|je veux (?:voir|terminer)|je (?:te |vous |l )?ai deja dit)\b/.test(words)||
+     /\b(?:prendre|ajouter|envoyer|remplacer|changer|retirer) (?:une |la |ma |cette |de |d )?(?:photo|image)\b/.test(words))return false;
+  if(/^(?:c est (?:tout|bon)|non merci|je (?:ne )?sais pas|je n ai (?:aucun|aucune|pas d? ?autre|pas d idee)|pas (?:de photo|d autre detail)|j ai (?:fini|deja (?:dit|repondu))|d accord|je voudrais (?:voir|une carte)|fais (?:le|la) (?:carte|pour moi))\s*(?:merci|pour moi|c est tout|ca me va)?$/.test(words))return false;
+  if(field==='message'){
+    // At opening the guide also asks for the recipient and the preferred tone.
+    // Neither a recipient alone nor a wish to delegate is a remembered scene.
+    return /\b(?:avons|avions|sommes|allons|prepar\w*|decor\w*|accroch\w*|fabr\w*|chaque annee|cette annee|l an dernier|ce matin|hier|[0-9]+ ans?|est ne|s appelle|a choisi|ont choisi|j ai|on a|on va)\b/u.test(words);
+  }
+  return true;
+}
+
+function boundedOriginals(items){
+  const distinct=[...new Set(items.map(originalText).filter(Boolean))];
+  return distinct.length<=4?distinct:[distinct[0],...distinct.slice(-3)];
+}
+
+function updateWinterOriginals(before,after,change,fromStudio){
+  const originals={};
+  for(const field of originalFields){
+    // Older drafts have no provenance for finished prose or deferred notes.
+    const stored=before.winterOriginals?.[field];
+    if(Array.isArray(stored)&&stored.length)originals[field]=boundedOriginals(stored);
+  }
+  let edit;
+  if(fromStudio&&typeof change==='string'&&change.length<=12000){try{edit=JSON.parse(change);}catch{}}
+  if(!edit||typeof edit!=='object'||Array.isArray(edit)){
+    // Old clients and native form submissions have no guided-write metadata.
+    for(const field of originalFields)if((before[field]||'')!==(after[field]||''))delete originals[field];
+    return originals;
+  }
+  for(const field of originalFields)if(Array.isArray(edit.clear)&&edit.clear.includes(field))delete originals[field];
+  const field=edit.add?.field;
+  const text=originalText(edit.add?.text);
+  if(isWinterAccount(field,text))originals[field]=boundedOriginals([...(originals[field]||[]),text]);
+  return originals;
+}
+
 export const monthsFor = async (tx) => integer((await one(tx,"select value from settings where key='publication_months'"))?.value || '12',1,60);
 const fields = (data, template) => ({
   title:value(data.title,76,true), message:value(data.message,650), signature:value(data.signature,72),
@@ -59,6 +106,7 @@ export function pruneSelfserveDrafts(db) {
 }
 
 async function renderDesign(slug, c, classic = false) {
+  if(c.winterOriginals){c={...c};delete c.winterOriginals;}
   const captions=new Map([[c.photoUrl,c.photoCaption],[c.venuePhotoUrl,c.venueCaption]].filter(([url,caption])=>url&&caption));
   const winterPages=slug==='joyeuses-fetes'&&c.winterStoryEdition===true;
   if(!winterPages&&(c.photoPlacement==='chapitre'&&c.venuePlacement!=='chapitre'||c.venuePlacement==='ouverture'&&c.photoPlacement!=='ouverture')){
@@ -372,7 +420,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +area(t.category==='mariage'?'Votre invitation':'Votre message','message',c.message,'maxlength="650" spellcheck="true"')
       +['photoCaption','venueCaption'].map((key,i)=>field(i?'Légende de la deuxième photo':'Légende de la première photo',key,c[key],'text','maxlength="150"')).join('')
       +['photoPlacement','venuePlacement'].map(key=>hidden(key,c[key]||'')).join('')
-      +(d.template==='joyeuses-fetes'?hidden('winterNotes',JSON.stringify(cleanWinterNotes(c.winterNotes))):['artScene','artLight','occasionMemory'].map(key=>hidden(key,c[key]||'')).join(''))
+      +(d.template==='joyeuses-fetes'?hidden('winterNotes',JSON.stringify(cleanWinterNotes(c.winterNotes)))+hidden('winterOriginalEdit','{}'):['artScene','artLight','occasionMemory'].map(key=>hidden(key,c[key]||'')).join(''))
       +field('Signature (facultative)','signature',c.signature,'text','maxlength="72"')
       +field('Date (facultative)','date',c.date,'date')
       +field('Lieu (facultatif)','location',c.location,'text','maxlength="110"')
@@ -420,7 +468,14 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     await limited(db,req,config,'story-dialogue-ip',70,3600);
     await limited(db,req,config,'story-dialogue-draft',26,3600,d.id);
     if(config.live)await limited(db,req,config,'story-dialogue-overall',120,86400,'all');
-    if(d.template==='joyeuses-fetes')return res.json(await storyTurn(storyTurnInput(req.body,d.contents,photos)));
+    if(d.template==='joyeuses-fetes'){
+      const input=storyTurnInput(req.body,d.contents,photos);
+      const result=await storyTurn(input);
+      const field=({opening:'message',family:'familyStory',decor:'decorStory'})[input.step];
+      const answered=input.step==='opening'||result.patch?.[field]||result.deferredStory?.field===field||result.needsDetail;
+      const originalField=answered&&isWinterAccount(field,input.message)?field:undefined;
+      return res.json({...result,originalField});
+    }
     res.json(await occasionTurn(d.template,req.body,d.contents,photos));
   });
   router.post(`${route}/direction-photo`,async(req,res)=>{
@@ -453,6 +508,8 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       assert(d.revision===revision,409,'Ce brouillon a changé. Rechargez la page pour continuer.');
       const contents=fields(req.body,d.template);
       if(d.template==='joyeuses-fetes'){
+        const originals=updateWinterOriginals(d.contents,contents,req.body.winterOriginalEdit,req.get('x-studio')==='1');
+        if(Object.keys(originals).length)contents.winterOriginals=originals;
         const notes=cleanWinterNotes(req.body.winterNotes??d.contents.winterNotes);
         if(req.body.winterNotes===undefined||req.get('x-studio')!=='1'){
           for(const key of Object.keys(notes))if((contents[key]||'')!==(d.contents[key]||''))delete notes[key];
@@ -583,7 +640,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         ? (classicFor(req)?{}:{designVersion:'cinema',fetesBook:true,decorHeading:d.contents.decorHeading??'',festiveMoments:true,immersiveEdition:true,edition2026:true,winterStoryEdition:true})
         : {birthdayBook:true,edition2026:true};
       await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
-        select $1,id,(contents - 'occasionMemory' - 'winterNotes') || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
+        select $1,id,(contents - 'occasionMemory' - 'winterNotes' - 'winterOriginals') || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
       await tx.query('update selfserve_drafts set current_order_id=$2,claim_email=null,updated_at=now() where id=$1',[d.id,created.id]);
       await addHistory(tx,created.id,'checkout','Aperçu privé validé avant ouverture de Stripe');
       return created;

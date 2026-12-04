@@ -1,4 +1,5 @@
 import { assert } from './common.mjs';
+import { reviewChristmasFidelity } from './christmas-fidelity.mjs';
 import { artDirection, artOptions, artFields } from './fetes-art.mjs';
 import { christmasPhotoDecisions, declinesChristmasPhoto, requestedChristmasPhoto, christmasSceneQuestion } from './christmas-photo-offer.mjs';
 
@@ -107,7 +108,18 @@ export function storyTurnInput(raw,state,media={}){
   const current=Object.fromEntries(Object.keys(caps).filter(key=>typeof state?.[key]==='string').map(key=>[key,clean(state[key],caps[key])]));
   const eligible=step==='finale'&&Array.isArray(raw.eligible)?finaleFields.filter(key=>raw.eligible.includes(key)):[];
   const visuals={captions:[state?.photoCaption,state?.venueCaption].filter(Boolean).map(s=>clean(s,150)),secondPhoto:Boolean(media.secondPhoto),photo:Boolean(media.photo),secondChapter:Boolean(media.secondPhoto||current.decorStory),letter:Boolean(current.elvesNote||current.santaNote)};
-  return {step,message,history,current,eligible,visuals,deferredStories:cleanWinterNotes(raw.deferredStories??state?.winterNotes),photoDecisions:christmasPhotoDecisions(raw.photoDecisions)};
+  const originals={};
+  for(const key of ['message','familyStory','decorStory']){
+    const saved=state?.winterOriginals?.[key];
+    if(Array.isArray(saved))originals[key]=saved.slice(0,4).map(s=>clean(s,2000)).filter(Boolean);
+  }
+  const deferredStories=cleanWinterNotes(raw.deferredStories??state?.winterNotes);
+  if(step==='finale'){
+    for(const key of ['familyStory','decorStory']){
+      if(eligible.includes(key)&&!current[key]&&!deferredStories[key]&&originals[key]?.length)deferredStories[key]=originals[key].join('\n');
+    }
+  }
+  return {step,message,history,current,eligible,visuals,originals,deferredStories,photoDecisions:christmasPhotoDecisions(raw.photoDecisions)};
 }
 
 function demoTurn({step,message,current}){
@@ -150,7 +162,7 @@ Ne transforme jamais un âge en jalon biographique. Écris « premier Noël » u
 
 const mentionsFirstChristmas=text=>/\b(?:premier|1er|tout premier)\s+noel\b|\bnoel pour la premiere fois\b/.test(plain(text));
 function confirmedFirstChristmas(data){
-  const savedNotes=Object.values(data.deferredStories||{}).flatMap(source=>source.split('\n').map(text=>({role:'user',text})));
+  const savedNotes=[...Object.values(data.originals||{}).flat(),...Object.values(data.deferredStories||{})].flatMap(source=>source.split('\n').map(text=>({role:'user',text})));
   const messages=[...savedNotes,...data.history,{role:'user',text:data.message}];
   let confirmed=Object.entries(data.current).some(([k,text])=>finaleFields.includes(k)&&mentionsFirstChristmas(text)&&!/[?]/.test(text)&&!/(?:pas|jamais|ni)\s+(?:son|leur|un|le)\s+(?:tout\s+)?(?:premier|1er) noel/.test(plain(text)));
   for(const [i,item] of messages.entries()){
@@ -386,19 +398,65 @@ function writingIssues(data,proposed,allowed){
   const headlineIssues=headings.filter(key=>ageClaims(patch[key]||data.current[key]||'').some(c=>chapterAges.has(c.age)))
     .map(key=>key+' répète les âges du chapitre. Choisis pour titre un détail ou un point de vue du souvenir sans reprendre ces âges.');
   if(!editable.length)return headlineIssues;
-  const notes=[...Object.values(data.deferredStories||{}),...data.history.filter(item=>item.role==='user').map(item=>item.text)];
+  const notes=[...Object.values(data.originals||{}).flat(),...Object.values(data.deferredStories||{}),...data.history.filter(item=>item.role==='user').map(item=>item.text)];
   if(!final)notes.push(data.message);
   const evidence=[...notes,...readingFields.map(k=>data.current[k]||'')].map(plain).join(' ');
   const quoted=notes.filter(literalRequest);
   const source=notes.filter(line=>!literalRequest(line));
+  // Read counts attached to the addressees. An age, a number of people in
+  // the memory, or a family of four sending the card gives no reader count.
+  const numbers=new Map(ageNames.slice(0,17).map((word,i)=>[word,i]));
+  for(const [word,n] of Object.entries({une:1,vingt:20,vingts:20,trente:30,quarante:40,cinquante:50,soixante:60,huitante:80,septante:70,nonante:90,cent:100,cents:100,mille:1000}))numbers.set(word,n);
+  const digits='(?:'+[...numbers.keys()].join('|')+')';
+  const cardinal='(\\d+|'+digits+'(?:[ -](?:et[ -])?'+digits+')*)\\b';
+  function quantity(text){
+    if(/^\d+$/.test(text))return Number(text);
+    let sum=0;
+    for(const word of text.replace(/quatre[ -]vingts?/g,'huitante').split(/[ -]+/)){
+      if(word==='et')continue;
+      const n=numbers.get(word);
+      sum=n===100||n===1000?Math.max(sum,1)*n:sum+n;
+    }
+    return sum;
+  }
+  const audienceNoun='(?:ami(?:e)?s?|potes?|enfants?|fils|filles?|parents?|proches?|collegues?|personnes?|invites?|destinataires?|cousins?|cousines?|petits[- ]enfants|voisins?|voisines?)';
+  const address=new RegExp('\\b(?:vous(?: tou(?:s|tes)(?: les)?)?|(?:a|pour) tou(?:s|tes) les) '+cardinal,'g');
+  const namedGroup=new RegExp('\\b(?:pour|a|aux|inviter|convier) (?:vous,? )?(?:(?:mes|nos|les) )?'+cardinal+' '+audienceNoun+'\\b','g');
+  const statedSize=new RegExp('\\b(?:mes|nos|les) '+audienceNoun+' (?:sont|seront)(?: au nombre de)? '+cardinal,'g');
+  function addresseeCounts(text){
+    const counted=[...text.matchAll(address)].filter(match=>{
+      const after=text.slice(match.index+match[0].length);
+      // « Je garde pour vous deux places » counts seats. A vocative such as
+      // « vous deux, qui… » or « à vous deux ! » counts readers.
+      return quantity(match[1])>=2&&/^(?:\s*[,.:;!?…]|\s*$|\s+(?:qui|que|aussi|pour|avec|afin|tous|toutes|ensemble|et|en cette)\b)/.test(after);
+    });
+    return [...counted,...text.matchAll(namedGroup),...text.matchAll(statedSize)].map(m=>quantity(m[1]));
+  }
+  const counts=new Set([...notes,'Pour '+(data.current.audience||'')].flatMap(line=>addresseeCounts(plain(line))));
+  const actualScenes=notes.filter(line=>textWords(line).length>=5&&!audienceOf(line)&&!familyRecipient(line));
+  const gestureEvidence=(actualScenes.length?actualScenes:[data.current.familyStory||'',data.current.decorStory||'']).map(plain).join(' ').replace(/[’']/g,' ');
+  const actionSubject="(?:l ainee?|le cadet|la cadette|le plus (?:grand|petit|jeune)|le grand|le petit|l un|l autre|(?:leurs?|ses) (?:mains?|gestes?|doigts?|bras)|(?:nos|mes|les) (?:deux )?(?:enfants|garcons|filles|fils)|(?:mon|ma|notre|son|sa) (?:frere|s(?:oe|œ)ur|pere|mere|grand[- ](?:pere|mere)|tante|oncle)|ils?|elles?)";
+  const actions=new RegExp('\\b'+actionSubject+'(?: et moi)? (?:(?:n|s|se|ne|a|ont|avait|avaient|avons|est|sont|me|le|la|les|l|en|deja|alors) )*(accroch|applaud|attrap|choisi|depos|eclat|montr|pos|souffl|tend|tir|pris|prend|pren|ouvr|ouvert)\\w*','g');
+  const incisedAge=new RegExp(',\\s*(?:(?:du haut de ses|de|agee? de) )?'+ageNumber+' (?:ans?|mois)\\s*,\\s*','g');
   const issues=[...headlineIssues];
   for(const key of editable){
     const value=card[key];
     if(!value)continue;
     const names=value.match(/(?:s’appellent|s'appellent|se prénomment)\s+([\p{Lu}][\p{L}’-]*)(?:\s+et\s+([\p{Lu}][\p{L}’-]*))?/u);
     if(names?.slice(1).some(name=>name&&!textWords(evidence).includes(plain(name))))issues.push(key+' nomme une personne dont le prénom ne figure pas dans le récit. Reviens aux liens familiaux confiés.');
-    const childActions=plain(value).matchAll(/\b(?:l[’']ainee?|le cadet|la cadette|le plus (?:grand|petit|jeune)|le grand|le petit|l[’']un|l[’']autre|(?:leurs?|ses) (?:mains?|gestes?|doigts?|bras)|(?:nos|mes|les) (?:deux )?(?:enfants|garcons|filles|fils)|ils|elles) (?:(?:n[’']|s[’']|se |ne |a |ont |avait |avaient |est |sont ))*(accroch|applaud|attrap|choisi|depos|eclat|montr|pos|souffl|tend|tir)\w*/g);
-    if([...childActions].some(match=>!evidence.includes(match[1])))issues.push(key+' attribue un geste à un enfant alors que la famille ne l’a pas raconté. Garde la scène à plusieurs.');
+    if(addresseeCounts(plain(value)).some(n=>!counts.has(n)))issues.push(key+' attribue un nombre aux destinataires sans indication de la personne. Adresse-leur la carte sans les compter.');
+    const lines=[...sentences.segment(value)].map(({segment})=>plain(segment).replace(/[,;:!?…]+$/,'').trim());
+    if(lines.some((line,index)=>/^(?:pour|a) (?:mes amis|nos amis|ma famille|notre famille|mes proches|nos proches)$/.test(line)&&
+        (key!=='message'||index>0||lines.length===1))&&!quoted.some(note=>plain(note).includes(plain(value)))){
+      issues.push(key+' imprime le choix du destinataire comme une phrase isolée. Termine le passage dans la voix de son auteur.');
+    }
+    const actors=plain(value).replace(incisedAge,' ').replace(/[’']/g,' ');
+    const invented=[...actors.matchAll(actions)].some(([,root])=>{
+      if(['pris','prend','pren'].includes(root))return !/\b(?:pris|prend|pren)\w*/.test(gestureEvidence);
+      if(['ouvr','ouvert'].includes(root))return !/\b(?:ouvr|ouvert)\w*/.test(gestureEvidence);
+      return !gestureEvidence.includes(root);
+    });
+    if(invented)issues.push(key+' attribue un geste à un enfant ou à un proche alors que la famille ne l’a pas raconté. Reviens à la scène confiée.');
     if((key==='familyStory'||key==='decorStory')&&(mechanicalRepetition(value)||explainsMeaning(value))){
       issues.push(key+' explique ce que symbolise la scène ou répète une expression. Fais parler le parent : garde un détail singulier et ce qu’il aimerait en garder, puis arrête-toi. Aucun commentaire sur la magie des fêtes.');
     }
@@ -419,7 +477,7 @@ function writingIssues(data,proposed,allowed){
     const other=readingFields.find(other=>other!==key&&sharesPassage(value,card[other]));
     if(other)issues.push(key+' répète '+other+'. Donne le souhait à l’ouverture et garde le souvenir développé au chapitre concerné.');
   }
-  const userNotes=[...Object.values(data.deferredStories||{}),...data.history.filter(item=>item.role==='user').map(item=>item.text)];
+  const userNotes=[...Object.values(data.originals||{}).flat(),...Object.values(data.deferredStories||{}),...data.history.filter(item=>item.role==='user').map(item=>item.text)];
   if(!final)userNotes.push(data.message);
   const {known,obsolete}=agesToKeep(data.current,userNotes);
   const chapters=[card.familyStory,card.decorStory].filter(Boolean);
@@ -505,6 +563,7 @@ function privateSource(data,field){
   const previous=data.deferredStories?.[field]||'';
   if(data.step==='finale'){
     if(previous)return previous;
+    if(data.originals?.[field]?.length)return data.originals[field].join('\n');
     const saved=data.current[field]||'';
     const original=data.history.findLast(item=>item.role==='user'&&copiesClientSentence(item.text,saved));
     return original?.text||saved;
@@ -598,7 +657,37 @@ async function recoverWriting(data,first,allowed,issuesFor,options){
   return result;
 }
 
-export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
+async function reviewReadingPages(data,proposal,allowed,issuesFor,{reviewFidelity,env,fetchImpl}){
+  if(proposal.compositionPending||proposal.deferredStory)return proposal;
+  const final=data.step==='finale';
+  const fields={};
+  for(const key of allowed){
+    if(!finaleFields.includes(key)||key==='message'&&data.step==='family'&&data.current.message)continue;
+    const text=proposal.patch?.[key]||(final?data.current[key]:'');
+    if(text)fields[key]=text;
+  }
+  if(!Object.keys(fields).length)return proposal;
+  const history=data.history.filter(entry=>entry.role==='user').map(entry=>entry.text);
+  const recent=[...history,...(final?[]:[data.message])].filter(text=>
+    text&&textWords(text).length>=4&&!noMore.test(plain(text))&&!alreadyTold.test(plain(text))&&!confused.test(plain(text))&&!audienceOf(text)&&!familyRecipient(text));
+  const original=[...new Set([...Object.values(data.originals||{}).flat(),...Object.values(data.deferredStories||{}),...recent])];
+  const draft=Object.fromEntries(readingFields.filter(key=>data.current[key]).map(key=>[key,data.current[key]]));
+  const material={fields,sources:{original,draft},audience:data.current.audience||'',descriptionsPhotos:data.visuals.captions};
+  const changes=await reviewFidelity(material,{env,fetchImpl});
+  const corrected=Object.fromEntries(Object.entries(changes).filter(([key,value])=>Object.hasOwn(fields,key)&&typeof value==='string'&&value.trim()).map(([key,value])=>[key,cardCopy(value,key)]));
+  if(!Object.keys(corrected).length)return proposal;
+  const reviewed={...proposal,patch:{...proposal.patch,...corrected}};
+  if(!issuesFor(reviewed).length)return reviewed;
+  const repaired=await recoverWriting(data,reviewed,allowed,issuesFor,{env,fetchImpl});
+  if(repaired.compositionPending||repaired.deferredStory)return repaired;
+  const secondFields=Object.fromEntries(Object.keys(fields).map(key=>[key,repaired.patch[key]||fields[key]]));
+  const finalChanges=await reviewFidelity({...material,fields:secondFields},{env,fetchImpl});
+  for(const [key,value] of Object.entries(finalChanges))if(Object.hasOwn(fields,key)&&typeof value==='string'&&value.trim())repaired.patch[key]=cardCopy(value,key);
+  assert(!issuesFor(repaired).length,503,'Vos mots sont conservés. Le guide peut reprendre la rédaction.');
+  return repaired;
+}
+
+export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFidelity=reviewChristmasFidelity}={}){
   const mode=storyMode(env);
   assert(mode,404,'Le guide n’est pas disponible.');
   const mayMentionFirst=confirmedFirstChristmas(data);
@@ -631,6 +720,7 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
         return issues;
       };
       recovered=await recoverWriting(payload,first,eligible,issuesFor,{env,fetchImpl});
+      recovered=await reviewReadingPages(payload,recovered,eligible,issuesFor,{reviewFidelity,env,fetchImpl});
       patch=printable(recovered);
     }catch{
       if(eligible.length)assert(false,503,'Vos mots sont enregistrés. La composition de votre carte peut être réessayée.');
@@ -655,7 +745,7 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
   if(alreadyTold.test(words)){
     if(saved)return ready('Je garde ce que vous avez déjà raconté. Vous pouvez découvrir votre carte.');
     const previous=data.history.findLast(item=>item.role==='user'&&item.text.split(/\s+/).length>=5&&!alreadyTold.test(plain(item.text))&&!confused.test(plain(item.text))&&!noMore.test(plain(item.text))&&!familyRecipient(item.text));
-    if(previous)return storyTurn({...data,step:'family',message:previous.text,history:[]},{env,fetchImpl});
+    if(previous)return storyTurn({...data,step:'family',message:previous.text,history:[]},{env,fetchImpl,reviewFidelity});
     return {mode,reply:'Vos réponses précédentes ne contiennent pas encore de texte pour la carte. Quel souvenir voulez-vous garder ?',patch:{},next:'family',needsDetail:true};
   }
   if(confused.test(words)){
@@ -717,6 +807,14 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch}={}){
       return issues;
     };
     proposed=await recoverWriting(data,proposed,allowed,issuesFor,{env,fetchImpl});
+    if(memoryStep&&(proposed.patch.familyStory||proposed.patch.decorStory)&&!literalRequest(data.message)){
+      try{
+        proposed=await reviewReadingPages(data,proposed,allowed,issuesFor,{reviewFidelity,env,fetchImpl});
+      }catch{
+        const key=data.step==='family'?'familyStory':'decorStory';
+        proposed={...proposed,patch:{},deferredStory:{field:key,source:privateSource(data,key)}};
+      }
+    }
   }
   let question=mode==='openai'&&!isSkip(data.message)?guideQuestion(proposed?.reply):'';
   if(withoutMail && /\b(?:courrier|lettre|mot des lutins|pere noel)\b/.test(plain(question)))question='';
