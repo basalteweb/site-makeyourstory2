@@ -5,9 +5,9 @@ export const occasions={
   'premiers-jours':{
     label:'Naissance',category:'naissance',product:'naissance',name:'Premiers jours',image:'/assets/mys-naissance-decor.webp',
     first:'Qui vient d’agrandir votre famille ? Racontez-moi un petit instant que vous aimeriez garder de ces premiers jours.',
-    sample:{title:'Alma',momentTitles:['Son premier oui','Le dessin plié en quatre','Pour plus tard'],message:'Depuis dimanche, une toute petite main referme ses doigts sur les nôtres.',
+    sample:{title:'Alma',momentTitles:['Sa main dans la nôtre','Le dessin plié en quatre','Pour plus tard'],message:'Notre fille est née dimanche. Depuis, son grand frère marche sur la pointe des pieds et nous, on prend beaucoup trop de photos.',
       photoUrl:'/assets/mys-naissance-portrait.webp',venuePhotoUrl:'/assets/mys-naissance-detail.webp',
-      story:'On avait essayé son prénom tout bas dans la cuisine. Quand elle est arrivée, Lou l’a prononcé à voix haute. Alma a entrouvert un œil. On a décidé que ça valait un oui.\nSon grand frère est venu avec un dessin plié en quatre. Il avait prévu de lui expliquer chaque couleur. Il a regardé ses joues, posé le dessin et murmuré : « Je te raconterai demain. »\nLe dessin est sur la commode. On lui garde aussi une place pour vos lettres. Un jour, on les lira à Alma.',
+      story:'Alma s’est endormie, la main refermée sur le doigt de Lou. Le café a refroidi sur la table. Lou n’aurait laissé sa place à personne.\nSon grand frère est venu avec un dessin plié en quatre. Il avait prévu de lui expliquer chaque couleur. Il a regardé ses joues, posé le dessin et murmuré : « Je te raconterai demain. »\nLe dessin est sur la commode. On lui garde aussi une place pour vos lettres. Un jour, on les lira à Alma.',
       signature:'Camille et Lou'}
   },
   confettis:{
