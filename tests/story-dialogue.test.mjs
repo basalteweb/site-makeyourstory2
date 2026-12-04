@@ -740,3 +740,63 @@ test('la reprise par variantes reste fondée sur le témoignage si la première 
   assert.match(result.patch.message,/amis/);
   assert.ok(!result.compositionPending);
 });
+test('un chapitre déjà enregistré rouvre la scène si les gestes avec incises ou le vocatif contredisent la relecture',async()=>{
+  const body='Le grand, qui a 6 ans, a choisi les boules une à une. Le dernier, qui a 1 an, tendait déjà les bras vers les branches.';
+  const scenarios=[
+    [body+' Pour vous, mes amis.',/geste à un enfant/,/choix du destinataire/],
+    [treeChapter+' Pour vous, mes amis.',/choix du destinataire/],
+    ['Six ans pour le grand. La dernière, qui a un an, tendait les bras vers les branches.',/geste à un enfant/]
+  ];
+  for(const [saved,...reasons] of scenarios){
+    const state={audience:'mes amis',message:treeOpening,familyStory:saved,winterOriginals:{familyStory:[treeNote]}};
+    const input=storyTurnInput({step:'finale',message:'Composer la carte',eligible:['familyStory'],
+      history:[{role:'assistant',text:saved}]},state);
+    const requests=[];
+    const model=christmasModel([{patch:{familyStory:null}},{patch:{familyStory:treeChapter}}],req=>requests.push(req));
+    const result=await storyTurn(input,model);
+    assert.deepEqual(requests[0].eligible,['familyStory'],'Un chapitre inventé doit quitter les passages terminés.');
+    assert.equal(model.calls,2);assert.equal(result.patch.familyStory,treeChapter);
+    for(const pattern of reasons)assert.match(requests[1].pointsAReprendre.join(' '),pattern);
+  }
+});
+test('même un témoignage court prime sur la version produite et une ancienne note différée',async()=>{
+  const source='Notre sapin familial.';
+  const saved='La dernière tendait ses bras vers les branches.';
+  const corrected='Le sapin a quelque chose de nous. Il est notre façon de raconter la famille.';
+  for(const hasStoredOriginal of [true,false]){
+    const state={familyStory:saved,winterNotes:{familyStory:saved},winterOriginals:hasStoredOriginal?{familyStory:[source]}:{}};
+    const raw={step:'finale',message:'Composer la carte',eligible:['familyStory'],history:hasStoredOriginal?[]:[{role:'user',text:source}]};
+    const requests=[];
+    const model=christmasModel([{patch:{familyStory:saved}},{patch:{familyStory:corrected}}],req=>requests.push(req));
+    const result=await storyTurn(storyTurnInput(raw,state),model);
+    assert.match(requests[1].pointsAReprendre.join(' '),/geste à un enfant/);
+    assert.equal(result.patch.familyStory,corrected);
+  }
+});
+test('les mêmes gestes confirmés restent dans un chapitre déjà relu',async()=>{
+  const notes=['Nos enfants ont décoré le sapin. Il a six ans, elle a un an.',
+    'Notre grand a choisi les boules et sa petite sœur tendait les bras vers le sapin.'];
+  const saved='Le grand, qui a six ans, a choisi les boules une à une. La dernière, qui a un an, tendait les bras vers les branches.';
+  const requests=[];
+  const opts=christmasModel([{patch:{familyStory:'Version sans rapport.'}}],req=>requests.push(req));
+  const result=await storyTurn(storyTurnInput({step:'finale',message:'Composer la carte',eligible:['familyStory']},
+    {familyStory:saved,winterOriginals:{familyStory:notes}}),opts);
+  assert.deepEqual(requests[0].eligible,[]);
+  assert.equal(result.patch.familyStory,undefined);
+});
+
+test('la reprise d’un souvenir bref reste lisible même si la relecture renvoie les mots bruts',async()=>{
+  const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'fixture'};
+  for(const source of ['Cette année, nous avons fait le sapin en famille avec nos deux fils : le premier a 6 ans et le dernier 1 an.','À Noël mon frère et moi avons ressorti le vieux moule à biscuits en forme de lune de notre grand-mère.']){
+    const data=storyTurnInput({step:'family',message:source},{audience:'mes amis'});
+    const result=await composeTurn(data,{env,reviewFidelity:async()=>({familyStory:source}),fetchImpl:async(_url,req)=>{
+      const schema=JSON.parse(req.body).text.format.name;
+      assert.equal(schema,'story_turn');
+      return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{familyStory:source},reply:'Avez-vous une photo ?',next:'decor'})}]}]})};
+    }});
+    assert.ok(result.patch.familyStory);
+    assert.notEqual(result.patch.familyStory,source);
+    assert.equal(result.deferredStory,undefined);
+    assert.ok(result.photoOffer);
+  }
+});

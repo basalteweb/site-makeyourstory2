@@ -1,6 +1,7 @@
 import { assert } from './common.mjs';
 import { reviewChristmasFidelity } from './christmas-fidelity.mjs';
 import { chooseChristmasScene } from './christmas-scene-choices.mjs';
+import { composeKeepsake } from './christmas-keepsake.mjs';
 import { artDirection, artOptions, artFields } from './fetes-art.mjs';
 import { christmasPhotoDecisions, declinesChristmasPhoto, requestedChristmasPhoto, christmasSceneQuestion } from './christmas-photo-offer.mjs';
 
@@ -341,7 +342,9 @@ function ageClaims(text){
   const words=plain(original);
   let start=0;
   return [...words.matchAll(agePattern)].flatMap(match=>{
-    const lead=words.slice(start,match.index);
+    // A word in the preceding sentence (e.g. « un petit mot » in the opening)
+    // does not say which child an age in the chapter belongs to.
+    const lead=words.slice(start,match.index).split(/[.!?;:\n]/u).at(-1);
     const name=original.slice(start,match.index).match(/\b([\p{Lu}][\p{Ll}’'-]+),?\s+(?:(?:qui |elle |il )?(?:a |avait |vient d[’']avoir ))?(?:(?:maintenant|deja|tout juste|en fait|plutot) )?$/u)?.[1];
     start=match.index+match[0].length;
     const namedAfter=original.slice(start).match(/^\s+pour ([\p{Lu}][\p{Ll}’'-]+)\b/u);
@@ -404,8 +407,11 @@ function writingIssues(data,proposed,allowed){
   const headlineIssues=headings.filter(key=>ageClaims(patch[key]||data.current[key]||'').some(c=>chapterAges.has(c.age)))
     .map(key=>key+' répète les âges du chapitre. Choisis pour titre un détail ou un point de vue du souvenir sans reprendre ces âges.');
   if(!editable.length)return headlineIssues;
-  const notes=[...Object.values(data.originals||{}).flat(),...Object.values(data.deferredStories||{}),...data.history.filter(item=>item.role==='user').map(item=>item.text)];
-  if(!final)notes.push(data.message);
+  const originals=Object.values(data.originals||{}).flat();
+  const userTurns=data.history.filter(item=>item.role==='user').map(item=>item.text);
+  if(!final)userTurns.push(data.message);
+  const deferred=Object.values(data.deferredStories||{});
+  const notes=[...originals,...deferred,...userTurns];
   const evidence=[...notes,...readingFields.map(k=>data.current[k]||'')].map(plain).join(' ');
   const quoted=notes.filter(literalRequest);
   const source=notes.filter(line=>!literalRequest(line));
@@ -439,11 +445,14 @@ function writingIssues(data,proposed,allowed){
     return [...counted,...text.matchAll(namedGroup),...(fromAuthor?text.matchAll(statedSize):[])].map(m=>quantity(m[1]));
   }
   const counts=new Set([...notes,'Pour '+(data.current.audience||'')].flatMap(line=>addresseeCounts(plain(line),true)));
-  const actualScenes=notes.filter(line=>textWords(line).length>=5&&!audienceOf(line)&&!familyRecipient(line));
-  const gestureEvidence=(actualScenes.length?actualScenes:[data.current.familyStory||'',data.current.decorStory||'']).map(plain).join(' ').replace(/[’']/g,' ');
-  const actionSubject="(?:l ainee?|le cadet|la cadette|le plus (?:grand|petit|jeune)|le grand|le petit|l un|l autre|(?:leurs?|ses) (?:mains?|gestes?|doigts?|bras)|(?:nos|mes|les) (?:deux )?(?:enfants|garcons|filles|fils)|(?:mon|ma|notre|son|sa) (?:frere|s(?:oe|œ)ur|pere|mere|grand[- ](?:pere|mere)|tante|oncle)|ils?|elles?)";
+  const authorNotes=[...originals,...userTurns.filter(line=>!isSkip(line)&&!noMore.test(plain(line))&&!confused.test(plain(line))&&!alreadyTold.test(plain(line))&&!audienceOf(line)&&!familyRecipient(line))];
+  // Even a very short original is stronger evidence than generated copy. Use
+  // a prior draft only for older cards that have no testimony at all.
+  const gestureSources=authorNotes.length?authorNotes:deferred.length?deferred:[data.current.familyStory||'',data.current.decorStory||''];
+  const gestureEvidence=gestureSources.map(plain).join(' ').replace(/[’']/g,' ');
+  const actionSubject="(?:l ainee?|le cadet|la cadette|le plus (?:grand|petit|jeune)|le (?:grand|petit|premier|dernier)|la (?:grande|petite|premiere|derniere)|l un|l autre|(?:leurs?|ses) (?:mains?|gestes?|doigts?|bras)|(?:nos|mes|les) (?:deux )?(?:enfants|garcons|filles|fils)|(?:mon|ma|notre|son|sa) (?:frere|s(?:oe|œ)ur|pere|mere|grand[- ](?:pere|mere)|tante|oncle)|ils?|elles?)";
   const actions=new RegExp('\\b'+actionSubject+'(?: et moi)? (?:(?:n|s|se|ne|a|ont|avait|avaient|avons|est|sont|me|le|la|les|l|en|deja|alors) )*(accroch|applaud|attrap|choisi|depos|eclat|montr|pos|souffl|tend|tir|pris|prend|pren|ouvr|ouvert)\\w*','g');
-  const incisedAge=new RegExp(',\\s*(?:(?:du haut de ses|de|agee? de) )?'+ageNumber+' (?:ans?|mois)\\s*,\\s*','g');
+  const incisedAge=new RegExp('(?:,\\s*|\\s+(?=qui\\b))(?:(?:qui (?:a|avait|vient d[’\']avoir)|du haut de ses|de|agee? de) )?(?:(?:deja|tout juste|maintenant) )?'+ageNumber+' (?:ans?|mois)\\b\\s*,?\\s*','g');
   const issues=[...headlineIssues];
   for(const key of editable){
     const value=card[key];
@@ -451,8 +460,8 @@ function writingIssues(data,proposed,allowed){
     const names=value.match(/(?:s’appellent|s'appellent|se prénomment)\s+([\p{Lu}][\p{L}’-]*)(?:\s+et\s+([\p{Lu}][\p{L}’-]*))?/u);
     if(names?.slice(1).some(name=>name&&!textWords(evidence).includes(plain(name))))issues.push(key+' nomme une personne dont le prénom ne figure pas dans le récit. Reviens aux liens familiaux confiés.');
     if(addresseeCounts(plain(value)).some(n=>!counts.has(n)))issues.push(key+' attribue un nombre aux destinataires sans indication de la personne. Adresse-leur la carte sans les compter.');
-    const lines=[...sentences.segment(value)].map(({segment})=>plain(segment).replace(/[,;:!?…]+$/,'').trim());
-    if(lines.some((line,index)=>/^(?:pour|a) (?:mes amis|nos amis|ma famille|notre famille|mes proches|nos proches)$/.test(line)&&
+    const lines=[...sentences.segment(value)].map(({segment})=>plain(segment.trim()).replace(/[.,;:!?…»”" ]+$/u,''));
+    if(lines.some((line,index)=>/^(?:et )?(?:pour|a) (?:(?:vous|toi),? )?(?:(?:mes|nos|les) (?:chers )?amis|(?:ma|notre|la) famille|(?:mes|nos) proches)$/.test(line)&&
         (key!=='message'||index>0||lines.length===1))&&!quoted.some(note=>plain(note).includes(plain(value)))){
       issues.push(key+' imprime le choix du destinataire comme une phrase isolée. Termine le passage dans la voix de son auteur.');
     }
@@ -460,7 +469,7 @@ function writingIssues(data,proposed,allowed){
     const invented=[...actors.matchAll(actions)].some(([,root])=>{
       if(['pris','prend','pren'].includes(root))return !/\b(?:pris|prend|pren)\w*/.test(gestureEvidence);
       if(['ouvr','ouvert'].includes(root))return !/\b(?:ouvr|ouvert)\w*/.test(gestureEvidence);
-      return !gestureEvidence.includes(root);
+      return !new RegExp('\\b'+root).test(gestureEvidence);
     });
     if(invented)issues.push(key+' attribue un geste à un enfant ou à un proche alors que la famille ne l’a pas raconté. Reviens à la scène confiée.');
     if((key==='familyStory'||key==='decorStory')&&(mechanicalRepetition(value)||explainsMeaning(value))){
@@ -724,7 +733,13 @@ async function reviewReadingPages(data,proposal,allowed,{reviewFidelity,env,fetc
   return Object.keys(corrected).length?{...proposal,patch:{...proposal.patch,...corrected}}:proposal;
 }
 
-export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFidelity=reviewChristmasFidelity,chooseScene=chooseChristmasScene}={}){
+async function chooseSceneForCard(material,options){
+  const faithful=composeKeepsake(material.source);
+  if(faithful&&await options.accept(faithful))return faithful;
+  return chooseChristmasScene(material,options);
+}
+
+export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFidelity=reviewChristmasFidelity,chooseScene=chooseSceneForCard}={}){
   const mode=storyMode(env);
   assert(mode,404,'Le guide n’est pas disponible.');
   const mayMentionFirst=confirmedFirstChristmas(data);
@@ -740,7 +755,8 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFide
     const finished=new Set(['familyStory','decorStory'].filter(key=>{
       const source=data.originals?.[key],prose=data.current[key];
       return plain(data.message)==='composer la carte'&&prose&&source?.length&&!data.deferredStories?.[key]
-        &&source.every(note=>literalRequest(note)||!copiesClientSentence(note,prose));
+        &&source.every(note=>literalRequest(note)||!copiesClientSentence(note,prose))
+        &&grounded(prose)&&!writingIssues(data,{patch:{[key]:prose}},[key]).length;
     }));
     const eligible=data.eligible.filter(key=>!finished.has(key)&&(data.current[key]||canGenerate[key]));
     const fallback=()=>({mode,reply:'Votre carte est prête.',patch:artDirection({},data.current,data.visuals),next:'review'});

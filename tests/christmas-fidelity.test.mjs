@@ -110,6 +110,34 @@ test('un écho fidèle hors des champs signalés permet de garder les correction
   await assert.rejects(inspect(material,cosmetic),{status:503});
 });
 
+test('des intitulés trop longs reçoivent chacun leur intitulé de repli sans perdre les passages corrigés',async()=>{
+  const heading='Un long récit des préparatifs de Noël qui détaille les souvenirs de chaque personne présente autour de la table';
+  const fields={title:'À Lisbonne',familyHeading:'Un cri de joie',decorHeading:'Dans la cuisine',familyStory:'Jules a crié de joie dans la cuisine.'};
+  const corrected='C’est à Jules que le calendrier a confié sa première case.';
+  const issues=Object.keys(fields).map(field=>({field,claim:fields[field]}));
+  const patch={title:heading,familyHeading:heading,decorHeading:heading,familyStory:corrected};
+  assert.deepEqual(await inspect({...material,fields},{issues,patch}),
+    {title:'Joyeuses fêtes',familyHeading:'Le souvenir',decorHeading:'Un autre souvenir',familyStory:corrected});
+  patch.familyHeading='Notre calendrier';
+  assert.equal((await inspect({...material,fields},{issues,patch})).familyHeading,'Notre calendrier');
+  assert.deepEqual(await inspect({...material,fields:{familyHeading:'Notre calendrier'}},{issues:[],patch:{familyHeading:heading}}),{});
+  assert.deepEqual(await inspect({...material,fields:{familyHeading:heading}},{issues:[],patch:{familyHeading:''}}),{familyHeading:'Le souvenir'});
+});
+
+test('une fin de phrase suffit à raccourcir le texte si les faits restent tous représentés',async()=>{
+  const ending='Je te souhaite un Noël où tu pourras prendre le temps de relire les lettres, de revoir les gens qui te manquent et de leur parler comme autrefois.';
+  const issues=[{field:'ending',claim:'Un détail ajouté'}];
+  const attempt=proposed=>inspect({...material,fields:{ending:'Un détail ajouté.'}},{issues,patch:{ending:proposed}});
+  assert.ok(Array.from(ending).length<=150);
+  assert.deepEqual(await attempt(ending+' '+ending),{ending});
+  assert.deepEqual(await attempt(ending+'\n\nJoyeux Noël !'),{ending});
+  await assert.rejects(attempt(ending+' Le ruban a appartenu à Claire.'),{status:503});
+  await assert.rejects(attempt(ending+' Ces derniers mots encore inachevés'),{status:503});
+  await assert.rejects(attempt('Même à la fin de la carte, je voudrais'),{status:503});
+  const quote='Je me rappelle encore la toute dernière phrase que notre grand-mère nous répétait chaque année au seuil de sa porte juste avant notre départ.';
+  await assert.rejects(attempt(quote+'\n\nJoyeux Noël !'),{status:503});
+});
+
 test('la recette distingue les causes avec deux indicateurs et garde les contenus privés hors des traces',async t=>{
   const records=[];
   t.mock.method(console,'info',(tag,line)=>{assert.equal(tag,'RECETTE_REDACTION_NOEL');records.push(JSON.parse(line));});
