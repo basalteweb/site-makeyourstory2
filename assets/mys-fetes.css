@@ -108,3 +108,59 @@
  .mf-story-card.mf-opening .mf-seal{animation:mf-seal-open .58s cubic-bezier(.15,.55,.3,1)}
  @keyframes mf-seal-open{0%,100%{transform:none}38%{transform:rotate(-14deg) scale(1.14);filter:drop-shadow(0 0 28px #f4c678bc)}}
 }
+
+/* The first frame is private to the moment: a tactile envelope, then the actual photograph. */
+.mf-cinema{position:relative}
+.mf-cinema-toggle{display:block;position:relative;cursor:pointer;list-style:none;color:var(--mf-ivory)}
+.mf-cinema-toggle::-webkit-details-marker{display:none}
+.mf-cinema-toggle:focus-visible{outline:2px solid #ffdfa2;outline-offset:-5px}
+.mf-cinema-closed-label{position:relative;isolation:isolate;display:grid;align-content:center;justify-items:center;gap:15px;min-height:max(490px,100svh);padding:36px 22px;
+  background:radial-gradient(ellipse at 50% 56%,#652f2a4d,transparent 58%),linear-gradient(180deg,#1215108c,#11180f4d 40%,#10150ff0),url("/assets/mys-fetes-decor.webp?v=20261204-hiver") center/cover no-repeat,#131a13}
+.mf-cinema-closed-label::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:repeating-linear-gradient(17deg,#f9e4b404 0 1px,transparent 1px 5px)}
+.mf-opening-kicker,.mf-opening-cta,.mf-cinema-open-label{font:650 11px/1.5 system-ui,sans-serif;letter-spacing:.18em;text-transform:uppercase}
+.mf-opening-kicker{color:#f5d6a0}
+.mf-opening-title{color:#fff4db;font:400 clamp(38px,9cqw,107px)/.93 Georgia,serif;text-wrap:balance;letter-spacing:-.062em;max-width:16ch;overflow-wrap:anywhere;text-shadow:0 6px 26px #0e100e}
+.mf-envelope{position:relative;display:block;width:min(78cqw,440px);aspect-ratio:1.55;margin:22px 0 15px;perspective:700px;filter:drop-shadow(0 26px 37px #060804db);transform:rotate(-4deg);transition:transform .35s ease}
+.mf-envelope-paper,.mf-envelope-face,.mf-envelope-flap{position:absolute;display:block;inset:0;border-radius:4px}
+.mf-envelope-paper{inset:1% 7% 12%;background:repeating-linear-gradient(17deg,#60422314 0 1px,transparent 1px 3px),linear-gradient(140deg,#fbebce,#dab681);border:1px solid #f1d8ac;transform:translateY(-2%);box-shadow:0 6px 14px #23141291}
+.mf-envelope-face{z-index:2;background:repeating-linear-gradient(31deg,#fff1cc06 0 1px,transparent 1px 3px),linear-gradient(149deg,#744e38,#321e18 64%);border:1px solid #d59d684f;clip-path:polygon(0 0,50% 47%,100% 0,100% 100%,0 100%)}
+.mf-envelope-face::after{content:"";position:absolute;inset:0;background:linear-gradient(152deg,transparent 49%,#e0ad6849 50%,transparent 51%),linear-gradient(28deg,transparent 49%,#e0ad6830 50%,transparent 51%);mask:linear-gradient(transparent 36%,#000 36%)}
+.mf-envelope-flap{z-index:3;clip-path:polygon(0 0,100% 0,50% 67%);transform-origin:top;background:repeating-linear-gradient(32deg,#f9d79e0e 0 1px,transparent 1px 4px),linear-gradient(165deg,#927050,#513721);border-top:1px solid #d3a66e9e;box-shadow:inset 0 10px 24px #e6b27331}
+.mf-wax{position:absolute;z-index:4;display:grid;place-items:center;aspect-ratio:1;width:20%;top:43%;left:40%;border-radius:49% 53% 46% 52%;border:1px solid #d38f6b8a;color:#ffcc90;background:radial-gradient(circle at 34% 26%,#ab4b43,#5b2626 67%,#361d1a);box-shadow:inset 0 0 0 4px #a95a4c55,0 6px 14px #29120fbd}
+.mf-wax .mf-seal-art{width:78%}
+.mf-opening-cta{display:inline-flex;align-items:center;justify-content:center;gap:13px;min-height:44px;color:#ffe4b2;padding:0 16px;border-bottom:1px solid #edc78d8c}
+.mf-opening-cta>span{display:inline-block;width:7px;height:7px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(45deg);font-size:0}
+.mf-cinema-toggle:hover .mf-envelope{transform:rotate(-1deg) translateY(-3px)}
+.mf-cinema-open-label{display:none}
+.mf-cinema[open]>.mf-cinema-toggle{display:flex;justify-content:center;align-items:center;min-height:44px;background:#1a241a;color:#ebc892;z-index:3}
+.mf-cinema[open] .mf-cinema-open-label{display:block}
+.mf-cinema[open] .mf-cinema-closed-label{display:none}
+.mf-card .mf-cinema-shot{min-height:max(490px,calc(100svh - 44px))}
+.mf-card .mf-cinema-shot--photo{display:grid;place-items:end center;padding:clamp(170px,42svh,500px) clamp(20px,7cqw,110px) max(34px,env(safe-area-inset-bottom))}
+.mf-cinema-shot--photo>.mf-frame{z-index:0}
+.mf-cinema-shot--photo::after{content:"";position:absolute;z-index:-1;inset:0;pointer-events:none;background:linear-gradient(180deg,#10100b1c 0%,transparent 24%,#10110b09 35%,#10130c7a 57%,#0b150df0 86%,#0b150d 100%)}
+.mf-cinema-photo{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover;object-position:center 38%;z-index:-2}
+.mf-cinema-shot--photo .mf-copy{margin:0 auto}
+.mf-cinema-shot--photo .mf-title{font-size:clamp(41px,8cqw,104px)}
+.mf-cinema-shot--photo .mf-seal{width:46px;margin-bottom:8px}
+.mf-cinema-shot--photo .mf-copy .mf-kicker{margin-bottom:11px}
+.mf-cinema-shot--photo .mf-rule{margin:14px 0}
+.mf-cinema-shot--photo .mf-copy .mf-signature{margin-top:15px}
+@container(max-width:650px){
+ .mf-cinema-closed-label{background-image:radial-gradient(ellipse at 50% 56%,#652f2a55,transparent 60%),linear-gradient(180deg,#12151090,#11180f4d 40%,#10150ff0),url("/assets/mys-fetes-decor-mobile.webp?v=20261204-hiver")}
+ .mf-cinema-shot--photo .mf-title{font-size:clamp(40px,11cqw,73px)}
+}
+@media(prefers-reduced-motion:no-preference){
+ .mf-cinema[open]>.mf-cinema-toggle .mf-cinema-closed-label{display:grid;position:absolute;inset:0 0 auto;pointer-events:none;animation:mf-cover-away .64s cubic-bezier(.45,.08,.28,1) both}
+ .mf-cinema[open] .mf-envelope-flap{animation:mf-envelope-open .63s cubic-bezier(.22,.62,.34,1) both}
+ .mf-cinema[open] .mf-envelope-paper{animation:mf-paper-lift .59s ease-out both}
+ .mf-cinema[open] .mf-wax{animation:mf-wax-disappear .25s ease-out both}
+ .mf-cinema[open] .mf-cinema-photo{animation:mf-film-in .8s cubic-bezier(.15,.55,.3,1) both}
+ .mf-cinema[open]>.mf-cinema-toggle .mf-cinema-closed-label:focus-within{visibility:hidden}
+ @keyframes mf-cover-away{0%,21%{opacity:1}100%{opacity:0;visibility:hidden}}
+ @keyframes mf-envelope-open{0%{transform:rotateX(0)}100%{transform:rotateX(166deg);opacity:.2}}
+ @keyframes mf-paper-lift{0%{transform:translateY(-2%)}100%{transform:translateY(-36%) scale(1.04)}}
+ @keyframes mf-wax-disappear{0%{opacity:1}100%{opacity:0;transform:translateY(4px) scale(.8)}}
+ @keyframes mf-film-in{from{opacity:.42;transform:scale(1.045)}to{opacity:1;transform:scale(1)}}
+}
+@media(prefers-reduced-motion:reduce){.mf-envelope{transition:none}}

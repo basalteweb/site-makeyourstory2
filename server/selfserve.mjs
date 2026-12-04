@@ -48,23 +48,44 @@ export function pruneSelfserveDrafts(db) {
     and not exists (select 1 from selfserve_purchases p where p.draft_id=d.id)`);
 }
 
-async function renderDesign(slug, c) {
+async function renderDesign(slug, c, classic = false) {
   const renderer = slug === 'eternite'
     ? (await import('./template-eternite.mjs')).renderEternite
-    : (await import('./template-joyeuses-fetes.mjs')).renderFetes;
+    : (await import(classic ? './template-joyeuses-fetes-classique.mjs' : './template-joyeuses-fetes.mjs')).renderFetes;
   return renderer(c);
 }
 const previewBody = (markup, isPrivate) => isPrivate
   ? `<div class="mys-private-render"><div class="mys-private-render__body">${markup}</div><span class="mys-preview-imprint" aria-hidden="true"></span></div>`
   : markup;
 const blankPreview = '<p>Ajoutez un titre pour voir apparaître votre création.</p>';
-async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl = null) {
-  return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl}),isPrivate) : blankPreview;
+async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl = null, inline = false, classic = false) {
+  return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-dialogue">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-dialogue"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-atelier">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-atelier"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
+  const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
+  const pilotCode = () => process.env.MYS_DIALOGUE_PILOT_TOKEN || '';
+  const pilotName = config.live ? '__Host-mys_atelier' : 'mys_atelier';
+  const pilotProof = () => mac(config.secret,`mys-dialogue-pilot:${pilotCode()}`);
+  const modeFor = req => !pilotRequired() || (validToken(pilotCode()) && sameToken(cookies(req)[pilotName],pilotProof())) ? storyMode() : null;
+  const inPilot = req => pilotRequired() && Boolean(modeFor(req));
+  const classicFor = req => pilotRequired() && !inPilot(req);
+  const pilotPath='/creer/atelier-test';
+  router.get(pilotPath,(req,res)=>{
+    assert(pilotRequired()&&validToken(pilotCode())&&storyMode(),404,'Aperçu de test indisponible.');
+    privatePage(res);
+    res.send(shell('Accès privé à l’atelier',panel('Essayez le guide de Noël',`<p>Entrez le code de test MakeYourStory. Utilisez des souvenirs fictifs et arrêtez-vous à l’aperçu.</p>${post(pilotPath,field('Code de test','code','','password','required maxlength="100" autocomplete="off"')+submit('Ouvrir l’atelier'))}`),'joyeuses-fetes',{user:req.user,robots:'noindex,nofollow'}));
+  });
+  router.post(pilotPath,async(req,res)=>{
+    assert(pilotRequired()&&validToken(pilotCode())&&storyMode(),404,'Aperçu de test indisponible.');
+    await limited(db,req,config,'story-dialogue-pilot-attempt',8,900);
+    assert(sameToken(req.body.code,pilotCode()),403,'Code de test non reconnu.');
+    privatePage(res);
+    res.cookie(pilotName,pilotProof(),{...cookieOptions(config),maxAge:4*3600000});
+    res.redirect(303,'/creer/modeles/joyeuses-fetes');
+  });
   const rawBrowser = (req) => cookies(req)[browserName(config)];
   const browserDigest = (req) => validToken(rawBrowser(req)) ? digest(rawBrowser(req)) : null;
   const anonymousBrowser = (req,res) => {
@@ -118,21 +139,29 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     +'</details>';
   function guideHtml(path,mode) {
     return `<section class="mys-guide" aria-labelledby="mys-guide-title" data-mys-guide data-mode="${e(mode)}" data-turn-endpoint="${path}/conversation">
-      <div class="mys-guide-kicker">LE STUDIO · JOYEUSES FÊTES</div>
-      <h2 id="mys-guide-title">Racontez votre Noël.</h2><p>Quelques mots suffisent pour commencer. Votre carte prend forme au fil des réponses.</p>
-      ${mode==='demo'?'<p class="mys-guide-note">Mode démonstration : exemples fictifs, aucune IA connectée.</p>':'<p class="mys-guide-note">Seul le texte que vous choisissez d’envoyer est transmis au guide. Les photos ne lui sont pas envoyées. N’indiquez pas d’informations sensibles.</p>'}
-      <div class="mys-guide-steps" aria-label="Choisir le chapitre"><label for="mys-guide-step">Travailler sur</label><select id="mys-guide-step" data-mys-guide-step>
-        ${Object.entries(storySteps).map(([k,v])=>`<option value="${k}">${e(v.label)}</option>`).join('')}</select>
-        <span data-mys-guide-progress>Étape 1 sur 5</span></div>
+      <header class="mys-guide-intro">
+        <p class="mys-guide-kicker">L’ATELIER · JOYEUSES FÊTES</p>
+        <h2 id="mys-guide-title">Votre Noël, dans une enveloppe.</h2>
+        <p>Racontez un souvenir comme à un proche. Le guide IA lui donne une place dans votre carte, sous vos yeux.</p>
+      </header>
+      ${mode==='demo'?'<p class="mys-guide-note">Démonstration avec des réponses simulées, sans appel à l’IA.</p>':''}
+      <div class="mys-guide-steps">
+        <span data-mys-guide-progress>Étape 1 sur 5</span>
+        <label for="mys-guide-step" class="mys-guide-section-picker">Chapitre <select id="mys-guide-step" data-mys-guide-step>
+        ${Object.entries(storySteps).map(([k,v])=>`<option value="${k}" data-question="${e(v.question)}">${e(v.label)}</option>`).join('')}</select></label>
+      </div>
       <div class="mys-guide-thread" role="log" aria-live="polite" aria-label="Conversation avec le guide">
         <p data-role="assistant">${e(storySteps.opening.question)}</p></div>
       <form data-mys-guide-form>
-        <label for="mys-story-message">Vos mots</label><textarea id="mys-story-message" name="storyMessage" rows="3" maxlength="2000" required placeholder="Cette année, j’aimerais raconter…"></textarea>
-        <div class="mys-guide-actions"><button type="submit" class="button button--pink">Écrire la suite</button><button type="button" class="button button--ghost" data-mys-guide-skip>Passer</button></div>
+        <label for="mys-story-message">Écrivez avec vos mots</label><textarea id="mys-story-message" name="storyMessage" rows="3" maxlength="2000" required placeholder="Ex. Cette année, on a décoré le sapin avec mamie…"></textarea>
+        <div class="mys-guide-actions mys-guide-actions--primary"><button type="submit" class="button button--pink">Envoyer au guide</button><button type="button" class="button button--ghost" data-mys-guide-skip>Passer</button></div>
       </form>
-      <div class="mys-guide-actions"><button type="button" class="button button--ghost" data-mys-guide-photo="photo">Ajouter la photo 1</button>
-      <button type="button" class="button button--ghost" data-mys-guide-photo="venue_photo">Ajouter la photo 2</button>
-      <button type="button" class="button button--ghost" data-mys-guide-full>Voir toute ma création</button></div>
+      <details class="mys-guide-extras"><summary>Ajouter des photos <span>facultatif</span></summary>
+        <div class="mys-guide-actions"><button type="button" class="button button--ghost" data-mys-guide-photo="photo">Photo de vos proches</button>
+        <button type="button" class="button button--ghost" data-mys-guide-photo="venue_photo">Photo de votre Noël</button></div>
+      </details>
+      <div class="mys-guide-preview-row"><a href="${path}/apercu" data-mys-open-full>Voir toute ma création <span aria-hidden="true">↓</span></a><span>Aperçu gratuit</span></div>
+      ${mode==='openai'?'<details class="mys-guide-privacy"><summary>Ce que reçoit le guide IA</summary><p>Le texte de votre échange et les textes de votre brouillon, pas vos photos. N’indiquez pas d’informations sensibles.</p></details>':''}
       <p class="mys-guide-note" role="status" data-mys-guide-status></p>
       <noscript><p>Le dialogue interactif nécessite JavaScript. Le studio manuel et l’aperçu restent disponibles.</p></noscript>
     </section>`;
@@ -177,16 +206,20 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     res.redirect(303,pathTo(id));
   });
   router.get('/creer/',async(req,res)=>{
-    const mine=await many(db,`select id,template,contents from selfserve_drafts
+    if(config.selfserveEnabled&&req.query.evenement==='voeux')return res.redirect(302,'/creer/modeles/joyeuses-fetes');
+    const mine=await many(db,`select id,template,contents,updated_at from selfserve_drafts
       where owner_id=$1::uuid or (owner_id is null and browser_digest=$2 and updated_at>now()-interval '30 days')
       order by updated_at desc limit 12`,[req.user?.id || null,browserDigest(req)]);
     const events={mariage:{label:'Mariage',desc:'Une invitation à dérouler. Modèle Éternité.'},voeux:{label:'Joyeuses fêtes',desc:'Une carte de vœux numérique à partager.'}};
     const selected=typeof req.query.evenement==='string'&&Object.hasOwn(events,req.query.evenement)?req.query.evenement:null;
-    const cases=Object.entries(events).map(([id,item])=>panel(item.label,`<p>${e(item.desc)}</p>${btn('Choisir '+item.label,`/creer/?evenement=${id}`,true)}`)).join('');
+    const cases=Object.entries(events).map(([id,item])=>panel(item.label,`<p>${e(item.desc)}</p>${btn('Choisir '+item.label,id==='voeux'?'/creer/modeles/joyeuses-fetes':`/creer/?evenement=${id}`,true)}`)).join('');
     const cards=Object.entries(templates).filter(([,t])=>t.category===selected).map(([slug,t])=>panel(t.name,`<p>${t.category==='mariage'?'Faire-part de mariage':'Carte de vœux de fin d’année'} · ${e(euro(t.amount))} TTC à la publication.</p>
       <div class="button-row">${btn('Voir la démonstration',`/creer/modeles/${slug}`,true)}${post('/creer/brouillons',hidden('modele',slug)+submit('Personnaliser gratuitement'))}</div>`)).join('');
     const catalog=selected?`<p>${btn('Choisir un autre événement','/creer/',true)}</p><h2>${e(events[selected].label)}</h2>${cards}`:cases;
-    const drafts=mine.length?panel('Reprendre une création',`<ul class="px-list">${mine.map(d=>`<li>${btn(d.contents.title||info(d).name,pathTo(d.id),true)}</li>`).join('')}</ul>`):'';
+    const drafts=mine.length?`<details class="mys-studio-sections mys-saved-drafts"><summary>Reprendre une création (${mine.length})</summary><ul class="px-list">${mine.map(d=>{
+      const when=new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Paris'}).format(new Date(d.updated_at));
+      return `<li>${btn(d.contents.title||info(d).name,pathTo(d.id),true)} <small>Modifiée le ${e(when)}</small></li>`;
+    }).join('')}</ul></details>`:'';
     assert(config.selfserveEnabled||mine.length,404,'Le studio autonome n’est pas encore ouvert.');
     showPrivate(res,config.selfserveEnabled?'Créez gratuitement, publiez quand vous êtes prêt':'Reprenez une création',
       config.selfserveEnabled?`<div class="px-card-grid">${catalog}</div>${drafts}<p><a href="/creer/reprendre">Reprendre avec mon code personnel</a></p>`:drafts,req.user);
@@ -194,7 +227,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   router.get('/creer/modeles/:slug',async(req,res)=>{
     assert(config.selfserveEnabled,404,'Le studio autonome n’est pas encore ouvert.');
     const t=productOf(req.params.slug);
-    showPrivate(res,t.name, (await renderDesign(req.params.slug,t.sample))+panel('Personnalisez ce modèle',
+    showPrivate(res,t.name, (await renderDesign(req.params.slug,t.sample,classicFor(req)))+panel('Personnalisez ce modèle',
       `<p>${e(euro(t.amount))} TTC uniquement au moment de publier.</p>${post('/creer/brouillons',hidden('modele',req.params.slug)+submit('Personnaliser gratuitement'))}`),req.user,req.params.slug);
   });
   router.post('/creer/brouillons',async(req,res)=>{
@@ -271,27 +304,28 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         +'</details>':'')
       +'<p class="px-quiet" data-mys-save-status role="status">Le texte, les photos et les chapitres se mettent à jour dans l’aperçu après l’enregistrement.</p>'
       +submit('Enregistrer et voir mon aperçu'),'enctype="multipart/form-data" data-mys-draft-form');
-    const mode=!locked&&t.category==='voeux'?storyMode():null;
+    const mode=!locked&&t.category==='voeux'?modeFor(req):null;
     const guide=mode?guideHtml(path,mode):'';
     const editor=mode?`${guide}<details class="mys-manual-edit" data-mys-manual-edit><summary>Modifier directement les textes ou les photos</summary>${edit}</details>`:edit;
     const paymentWaiting=locked && req.query.paiement==='confirmation';
-    const editPanel=panel('Votre brouillon est privé',`<p>${e(euro(t.amount))} TTC uniquement au moment de publier. Aucun paiement demandé pour créer ou prévisualiser.</p>
+    const editPanel=panel(mode?'Créez à votre rythme':'Votre brouillon est privé',`<p>${mode?'Brouillon privé, création et aperçu gratuits. '+e(euro(t.amount))+' TTC seulement si vous publiez.':e(euro(t.amount))+' TTC uniquement au moment de publier. Aucun paiement demandé pour créer ou prévisualiser.'}</p>
       ${paymentWaiting?`<p role="status" data-mys-payment-poll="${path}/paiement-etat">Vérification du paiement… Votre lien et votre QR code apparaîtront après confirmation de Stripe.</p><p>${btn('Actualiser',path+'?paiement=confirmation',true)}</p>${post(path+'/verifier-paiement',submit('Vérifier auprès de Stripe',true))}`:''}
-      ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours.</p>':'<p class="mys-mobile-preview-link"><a href="#mys-studio-preview">Voir l’aperçu en direct ↓</a></p>'+editor}<p${locked?'':' data-mys-full-preview'}>${preview}</p>
+      ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours.</p>':(mode?'':'<p class="mys-mobile-preview-link"><a href="#mys-studio-preview">Voir l’aperçu en direct ↓</a></p>')+editor}${mode?'':`<p${locked?'':' data-mys-full-preview'}>${preview}</p>`}
       ${locked&&!paymentWaiting?post(`${path}/annuler`,submit('Annuler cette tentative',true)):''}`);
     const draftPhoto=d.has_photo?`${path}/photo.webp`:null;
     const side=locked?'':`<aside id="mys-studio-preview" tabindex="-1" class="mys-studio-side" aria-label="Aperçu de votre création"><h2>Aperçu privé</h2><p>Le filigrane disparaît à la publication. <a data-mys-open-full href="${path}/apercu">Voir toute ma création</a></p>
-      <div class="mys-studio-side__preview" data-mys-studio-preview>${await renderPreview(d.template,c,draftPhoto,true,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null)}</div></aside>`;
+      <div class="mys-studio-side__preview" data-mys-studio-preview>${await renderPreview(d.template,c,draftPhoto,true,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null,true,classicFor(req))}</div></aside>`;
     showPrivate(res,`Votre création · ${t.name}`,`<div class="mys-creation-stage">${editPanel}${side}</div>`,req.user,d.template);
   });
   router.post(`${route}/conversation`,async(req,res)=>{
-    assert(storyMode(),404,'Le guide n’est pas disponible.');
+    assert(modeFor(req),404,'Le guide n’est pas disponible.');
     const d=await owned(db,req,req.params.id);
     assert(d.template==='joyeuses-fetes',404,'Ce guide ne concerne pas ce modèle.');
     assert(!d.paid_at&&d.payment_status!=='pending',409,'Le brouillon n’est plus modifiable.');
     const data=storyTurnInput(req.body,d.contents);
     await limited(db,req,config,'story-dialogue-ip',70,3600);
     await limited(db,req,config,'story-dialogue-draft',26,3600,d.id);
+    if(config.live)await limited(db,req,config,'story-dialogue-overall',120,86400,'all');
     res.json(await storyTurn(data));
   });
   router.post(`${route}/enregistrer`,async(req,_res,next)=>{
@@ -314,17 +348,19 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       return {id:d.id,revision:d.revision+1,template:d.template,contents,
         hasPhoto:!!photo||(d.has_photo&&!removePhoto),hasVenuePhoto:!!venuePhoto||(d.has_venue_photo&&!removeVenue)};
     });
-    if(req.get('x-studio')==='1') return res.json({revision:saved.revision,hasPhoto:saved.hasPhoto,hasVenuePhoto:saved.hasVenuePhoto,html:await renderPreview(saved.template,saved.contents,saved.hasPhoto?`${pathTo(saved.id)}/photo.webp`:null,true,saved.hasVenuePhoto?`${pathTo(saved.id)}/${photoTwoName(saved.template)}`:null)});
+    if(req.get('x-studio')==='1') return res.json({revision:saved.revision,hasPhoto:saved.hasPhoto,hasVenuePhoto:saved.hasVenuePhoto,html:await renderPreview(saved.template,saved.contents,saved.hasPhoto?`${pathTo(saved.id)}/photo.webp`:null,true,saved.hasVenuePhoto?`${pathTo(saved.id)}/${photoTwoName(saved.template)}`:null,true,classicFor(req))});
     res.redirect(303,`${pathTo(saved.id)}/apercu`);
   });
   router.get(`${route}/apercu`,async(req,res)=>{
     const d=await claim(req,await owned(db,req,req.params.id));
     const t=info(d), path=pathTo(d.id), p=await getPurchase(d);
     const c=d.paid_at&&p ? p.snapshot : d.contents;
-    const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null);
+    const preview=await renderPreview(d.template,c,d.has_photo?`${path}/photo.webp`:null,!d.paid_at,d.has_venue_photo?`${path}/${photoTwoName(d.template)}`:null,false,d.paid_at||classicFor(req));
     let proceed='';
     if(!d.paid_at&&c.title) {
-      if(config.publicCheckout&&config.selfserveEnabled) {
+      if(d.template==='joyeuses-fetes'&&inPilot(req)) {
+        proceed='<p>Test privé : aucun paiement ni publication depuis cet aperçu.</p>';
+      } else if(config.publicCheckout&&config.selfserveEnabled) {
         const months=await monthsFor(db);
         proceed=post(`${path}/payer`,hidden('validation',stamped(d,months))+
           `<p>Publication pendant ${months} mois · ${e(euro(t.amount))} TTC.</p>`+
@@ -364,6 +400,10 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     res.redirect(303,`${pathTo(id)}/apercu`);
   });
   router.post(`${route}/payer`,async(req,res)=>{
+    if(inPilot(req)) {
+      const checkoutDraft=await owned(db,req,req.params.id);
+      assert(checkoutDraft.template!=='joyeuses-fetes',403,'Le paiement est fermé dans l’atelier de test.');
+    }
     assert(config.publicCheckout&&config.selfserveEnabled,503,'Le paiement est temporairement indisponible.');
     assert(checked(req.body.terms),400,'Validez l’aperçu et les conditions générales.');
     await owned(db,req,req.params.id);
@@ -474,6 +514,6 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const p=await livePurchase(req.params.key);
     privatePage(res);
     const contents={...p.snapshot,photoUrl:p.has_photo?`${publicTo(p.public_key)}/photo.webp`:null,venuePhotoUrl:p.has_venue_photo?`${publicTo(p.public_key)}/${photoTwoName(p.template)}`:null};
-    res.set('Referrer-Policy','no-referrer').type('html').send(shell(p.template==='joyeuses-fetes'?'Vos vœux de Noël':'Votre faire-part',await renderDesign(p.template,contents),p.template,{immersive:true,wide:true}));
+    res.set('Referrer-Policy','no-referrer').type('html').send(shell(p.template==='joyeuses-fetes'?'Vos vœux de Noël':'Votre faire-part',await renderDesign(p.template,contents,true),p.template,{immersive:true,wide:true}));
   });
 }

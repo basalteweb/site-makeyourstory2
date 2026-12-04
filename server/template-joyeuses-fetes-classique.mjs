@@ -1,0 +1,66 @@
+import { escapeHtml as e } from './ui.mjs';
+
+export const fetesDefaults = Object.freeze({
+  title: 'Joyeuses fêtes',
+  message: 'Que cette fin d’année vous laisse le souvenir des tables qui s’attardent, des rires qu’on entend de loin et des gens qu’on est heureux de retrouver.',
+  signature: 'Avec toute notre affection',
+});
+
+function winterSeal() {
+  return `<svg viewBox="0 0 74 74" class="mf-seal-art" aria-hidden="true" focusable="false">
+    <circle cx="37" cy="37" r="31.5" fill="none" stroke="currentColor" opacity=".48"/>
+    <circle cx="37" cy="37" r="27.5" fill="none" stroke="currentColor" stroke-dasharray="1 3" opacity=".6"/>
+    <path d="M37 18l3.2 14.8L55 37l-14.8 3.2L37 56l-4.2-15.8L19 37l13.8-4.2z" fill="currentColor"/>
+    <path d="M26 26l4 4m14 14 4 4m0-22-4 4M30 44l-4 4" stroke="currentColor" stroke-linecap="round" opacity=".62"/>
+    <circle cx="37" cy="37" r="2" fill="#18332b"/>
+  </svg>`;
+}
+
+function safePhoto(value) {
+  const path = String(value || '');
+  return /^\/(?!\/)[a-zA-Z0-9_/.~%+-]+(?:\?[a-zA-Z0-9_/.~%+=&-]+)?$/.test(path) ? path : '';
+}
+const letter=(kind,title,sender,body)=>body? `<section class="mf-letter mf-letter--${kind}" aria-label="${e(title)}">
+  <div class="mf-mail"><p class="mf-kicker">Courrier du pôle Nord</p><h2>${e(title)}</h2>
+  <div class="mf-envelope-seal" aria-hidden="true">${kind==='santa'?'✷':'✧'}</div>
+  <p class="mf-letter-copy">${e(body)}</p><p class="mf-letter-signature">${e(sender)}</p></div></section>`:'';
+const memory=(kind,title,desc,photo,alt,number)=>desc||photo?`<section class="mf-memory mf-memory--${kind}${photo?' mf-memory--has-photo':''}" aria-label="${e(title)}">
+  ${photo?`<figure class="mf-memory-photo"><img src="${e(photo)}" alt="${e(alt)}" data-mys-label="${e(alt)}" loading="lazy" decoding="async"></figure>`:''}
+  <div class="mf-memory-copy"><p class="mf-kicker">${e(number)}</p><h2>${e(title)}</h2>
+  ${desc?`<p class="mf-memory-text">${e(desc)}</p>`:''}</div></section>`:'';
+
+/** Shared festive design for preview and publication. Input is plain text; photo, if present, must be a same-origin path. */
+export function renderFetes(contents = {}) {
+  const photo = safePhoto(contents.photoUrl);
+  const decor=safePhoto(contents.venuePhotoUrl);
+  const family=Boolean(photo||contents.familyStory);
+  const decoration=Boolean(decor||contents.decorStory);
+  const firstChapter=family||decoration||contents.elvesNote||contents.santaNote;
+  const title = contents.title || fetesDefaults.title;
+  const message = contents.message || fetesDefaults.message;
+  const signature = contents.signature || fetesDefaults.signature;
+  const isoDate = /^\d{4}-\d{2}-\d{2}$/.test(contents.date ?? '') ? new Date(contents.date + 'T12:00:00Z') : null;
+  const date = isoDate && Number.isFinite(isoDate.valueOf())
+    ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' }).format(isoDate)
+    : contents.date;
+  return `<article class="mf-card${firstChapter ? ' mf-story-card' : ''}" aria-label="Carte de fêtes">
+    <div class="mf-hero">
+      <div class="mf-frame" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      <div class="mf-nightlights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="mf-copy"><span class="mf-seal" aria-hidden="true">${winterSeal()}</span><p class="mf-kicker" data-mys-label="Surtitre">${e(contents.kicker || 'Un hiver à partager')}</p>
+      <h1 class="mf-title" data-mys-label="Titre principal">${e(title)}</h1><span class="mf-rule" aria-hidden="true">✦</span>
+      <p class="mf-message" data-mys-label="Message de fêtes">${e(message)}</p>
+      ${date || contents.location ? `<div class="mf-practical">${date ? `<p data-mys-label="Date">${e(date)}</p>` : ''}${contents.location ? `<p data-mys-label="Lieu">${e(contents.location)}</p>` : ''}</div>` : ''}
+      <p class="mf-signature" data-mys-label="Signature">${e(signature)}</p>
+      ${firstChapter?`<a class="mf-open" href="#noel-en-famille" data-mys-fetes-open>Ouvrir notre Noël <span aria-hidden="true">↓</span></a>`:''}</div>
+    </div>
+    ${firstChapter?`<div id="noel-en-famille" class="mf-chapters" tabindex="-1">
+      ${memory('family',contents.familyHeading||'Ceux qui comptent',contents.familyStory,photo,contents.photoAlt||'Photo de vos proches','Nos souvenirs')}
+      ${memory('decor','La maison s’illumine',contents.decorStory,decor,'Photo des décorations de Noël','Les lumières de Noël')}
+      ${letter('elves','Le mot des lutins farceurs','Les lutins de l’atelier',contents.elvesNote)}
+      ${letter('santa','Une lettre du Père Noël','Le Père Noël',contents.santaNote)}
+      <div class="mf-ending"><span aria-hidden="true">✦</span><p>Que la magie reste un peu plus longtemps.</p></div>
+    </div>`:''}
+    <footer class="mf-footer"><span aria-hidden="true">✧</span> MakeYourStory <span aria-hidden="true">✧</span></footer>
+  </article>`;
+}

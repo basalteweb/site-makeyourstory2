@@ -40,5 +40,30 @@
 .mys-guide-thread p[data-role=user]{justify-self:end;background:#42634d}
 .mys-guide-actions{display:flex;gap:.4rem;flex-wrap:wrap}
 .mys-guide .button--ghost{color:#fff3dc;border-color:#e6c5856e}
+.mys-guide-intro{isolation:isolate;position:relative;overflow:hidden;padding:clamp(20px,5vw,36px);margin:calc(-1 * clamp(17px,3vw,34px)) calc(-1 * clamp(17px,3vw,34px)) 1rem;border-radius:.98rem .98rem 0 0;background:#172920}
+.mys-guide-intro::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(100deg,#15271af5 6%,#14231fc8 66%,#101b197a),url("/assets/mys-fetes-decor-mobile.webp?v=20261204-hiver") center 48% / cover}
+.mys-guide-intro p{margin:0;max-width:37ch}
+.mys-guide-intro h2{max-width:15ch;margin:.32em 0;letter-spacing:-.043em}
+.mys-guide-intro .mys-guide-kicker{margin:0}
+.mys-guide-steps{justify-content:space-between}
+.mys-guide-section-picker{display:inline-flex;align-items:center;gap:.45rem;min-width:0;font:500 .79rem/1.3 system-ui;color:#eee0c7}
+.mys-guide-section-picker select{min-width:0;max-width:min(53vw,15rem);min-height:44px}
+.mys-guide-thread{max-height:17rem}
+.mys-guide [data-role="assistant"]:first-child{margin-inline-end:0}
+.mys-guide form label{display:block;color:#ffebc5;font-size:.88rem;margin-bottom:.3rem}
+.mys-guide textarea{min-height:90px;font-size:16px}
+.mys-guide textarea::placeholder{color:#e8d9bc;opacity:.82}
+.mys-guide-actions--primary{margin:.48rem 0 .25rem}
+.mys-guide-actions--primary .button--pink{border-color:#f1ce95;background:#f1ce95;color:#23170e}
+.mys-guide-actions--primary .button--pink:hover{background:#ffdfab}
+.mys-guide-extras,.mys-guide-privacy{border-top:1px solid #e6c58539;margin-top:.7rem}
+.mys-guide .mys-guide-extras>summary,.mys-guide .mys-guide-privacy>summary{cursor:pointer;min-height:44px;padding:.7rem 0;color:#ffebc5}
+.mys-guide-extras summary span,.mys-guide-privacy{font-size:.82rem;color:#e4d1ae}
+.mys-guide-extras summary span{margin-left:.35rem}
+.mys-guide-privacy p{margin:0 0 .5rem}
+.mys-guide-preview-row{display:flex;flex-wrap:wrap;gap:0 .55rem;align-items:center;justify-content:space-between;border-top:1px solid #e6c58539;margin-top:.25rem;padding-top:.12rem}
+.mys-guide-preview-row a{display:inline-flex;align-items:center;min-height:44px;gap:.35rem;color:#fff4d8;text-underline-offset:.2em;font-weight:675}
+.mys-guide-preview-row>span{font-size:.79rem;color:#e4d1ae}
+.mys-guide-note[data-mys-guide-status]:empty{display:none}
 .mys-manual-edit summary{cursor:pointer;min-height:44px;padding:.65rem 0}
 @media(min-width:880px){.mys-creation-stage:has(.mys-guide){grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}}

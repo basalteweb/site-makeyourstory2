@@ -1,11 +1,11 @@
 import { assert } from './common.mjs';
 
 export const storySteps={
-  opening:{label:'Les premiers mots',question:'Qu’aimerais-tu que tes proches ressentent en ouvrant ta carte ?',fields:['title','message','signature','familyHeading','familyStory','decorStory']},
-  family:{label:'Premier souvenir',question:'Quel petit moment avec tes proches aimerais-tu garder de ce Noël ?',fields:['familyHeading','familyStory']},
+  opening:{label:'Les premiers mots',question:'Quel petit moment de votre Noël aimeriez-vous partager ?',fields:['title','message','signature','familyHeading','familyStory','decorStory']},
+  family:{label:'Premier souvenir',question:'Quel souvenir avec vos proches aimeriez-vous garder de ce Noël ?',fields:['familyHeading','familyStory']},
   decor:{label:'Deuxième souvenir',question:'Qu’est-ce qui a mis de la magie dans la maison cette année ?',fields:['decorStory']},
   letters:{label:'Courrier du pôle Nord',question:'Un mot des lutins, une lettre du Père Noël ou une carte sans courrier ?',fields:['elvesNote','santaNote']},
-  review:{label:'Dernières retouches',question:'Y a-t-il un mot à changer dans l’ouverture de ta carte ?',fields:['title','message','signature']}
+  review:{label:'Dernières retouches',question:'Y a-t-il un mot à changer dans l’ouverture de votre carte ?',fields:['title','message','signature']}
 };
 const flow=Object.keys(storySteps);
 const caps={title:76,message:650,signature:72,familyHeading:64,familyStory:600,decorStory:550,elvesNote:700,santaNote:850};

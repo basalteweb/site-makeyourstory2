@@ -281,16 +281,10 @@ if(storyGuide&&form){
   const thread=storyGuide.querySelector('[role=log]');
   const step=storyGuide.querySelector('[data-mys-guide-step]');
   const progress=storyGuide.querySelector('[data-mys-guide-progress]');
+  const guideStatus=storyGuide.querySelector('[data-mys-guide-status]');
   const promptBox=storyForm.elements.storyMessage;
   const manual=document.querySelector('[data-mys-manual-edit]');
   const history=[];
-  const questions={
-    opening:'Qu’aimerais-tu que tes proches ressentent en ouvrant ta carte ?',
-    family:'Quel petit moment avec tes proches aimerais-tu garder de ce Noël ?',
-    decor:'Qu’est-ce qui a mis de la magie dans la maison cette année ?',
-    letters:'Un mot des lutins, une lettre du Père Noël ou une carte sans courrier ?',
-    review:'Y a-t-il un mot à changer dans l’ouverture de ta carte ?'
-  };
   let busy=false;
   const message=(role,text)=>{
     const line=document.createElement('p');
@@ -298,10 +292,11 @@ if(storyGuide&&form){
     thread.append(line);thread.scrollTop=thread.scrollHeight;
   };
   const showStep=()=>{progress.textContent=`Étape ${step.selectedIndex+1} sur ${step.options.length}`;};
-  step.addEventListener('change',()=>{showStep();message('assistant',questions[step.value]);promptBox.focus();});
+  step.addEventListener('change',()=>{showStep();const question=step.selectedOptions[0]?.dataset.question;if(question)message('assistant',question);promptBox.focus();});
   async function sendTurn(text,{skip=false}={}){
     if(busy||!text.trim())return;
     busy=true;
+    guideStatus.textContent='';
     const before = new Map(Array.from(form.elements).filter(x=>x.name).map(x=>[x.name,x.value]));
     const selected=step.value;
     const controls=[...storyForm.querySelectorAll('button'),step];
@@ -329,8 +324,8 @@ if(storyGuide&&form){
         }
       }
       message('assistant',data.reply);
-      if(changed)message('assistant','Tes modifications apparaissent dans l’aperçu. Tu peux toujours les corriger.');
-      if(protectedEdits)message('assistant','J’ai gardé les textes que tu as modifiés pendant ma réponse.');
+      if(changed)guideStatus.textContent='Proposition ajoutée à votre carte.';
+      if(protectedEdits)guideStatus.textContent='Vos retouches en cours ont été conservées.';
       history.push({role:'user',text},{role:'assistant',text:data.reply});
       if(Array.from(step.options).some(o=>o.value===data.next))step.value=data.next;
       showStep();
