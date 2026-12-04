@@ -6,7 +6,7 @@ import { addHistory, customerByEmail, many, one } from './db.mjs';
 import { assert, checked, cookies, dateValue, digest, emailAddress, integer, mac, privatePage, sameToken, token, uuid, validToken, value } from './common.mjs';
 import { limited, loginMail } from './auth.mjs';
 import { queueMail } from './mail.mjs';
-import { storyMode, storySteps, storyTurnInput, storyTurn } from './story-dialogue.mjs';
+import { cleanWinterNotes, storyMode, storySteps, storyTurnInput, storyTurn } from './story-dialogue.mjs';
 import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, post, submit } from './ui.mjs';
 
 import { collectionCover, templates } from './selfserve-catalogue.mjs';
@@ -17,7 +17,7 @@ import {cleanOccasionMemory} from './occasion-conversation.mjs';
 import {hasDraftRewriteText,proposeDraftRewrite} from './occasion-rewrite.mjs';
 import {cleanArt, artFields} from './fetes-art.mjs';
 
-const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:2,fields:32,fieldSize:4000} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
+const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:2,fields:32,fieldSize:20*1024} }).fields([{name:'photo',maxCount:1},{name:'venue_photo',maxCount:1}]);
 async function cleanPhoto(file) {
   if(!file) return null;
   let converted;
@@ -372,7 +372,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       +area(t.category==='mariage'?'Votre invitation':'Votre message','message',c.message,'maxlength="650" spellcheck="true"')
       +['photoCaption','venueCaption'].map((key,i)=>field(i?'Légende de la deuxième photo':'Légende de la première photo',key,c[key],'text','maxlength="150"')).join('')
       +['photoPlacement','venuePlacement'].map(key=>hidden(key,c[key]||'')).join('')
-      +(d.template==='joyeuses-fetes'?'':['artScene','artLight','occasionMemory'].map(key=>hidden(key,c[key]||'')).join(''))
+      +(d.template==='joyeuses-fetes'?hidden('winterNotes',JSON.stringify(cleanWinterNotes(c.winterNotes))):['artScene','artLight','occasionMemory'].map(key=>hidden(key,c[key]||'')).join(''))
       +field('Signature (facultative)','signature',c.signature,'text','maxlength="72"')
       +field('Date (facultative)','date',c.date,'date')
       +field('Lieu (facultatif)','location',c.location,'text','maxlength="110"')
@@ -452,7 +452,13 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       assert(!d.paid_at&&d.payment_status!=='pending',409,'Terminez ou annulez le paiement avant de modifier cette version.');
       assert(d.revision===revision,409,'Ce brouillon a changé. Rechargez la page pour continuer.');
       const contents=fields(req.body,d.template);
-      if(d.template!=='joyeuses-fetes'){
+      if(d.template==='joyeuses-fetes'){
+        const notes=cleanWinterNotes(req.body.winterNotes??d.contents.winterNotes);
+        if(req.body.winterNotes===undefined||req.get('x-studio')!=='1'){
+          for(const key of Object.keys(notes))if((contents[key]||'')!==(d.contents[key]||''))delete notes[key];
+        }
+        if(Object.keys(notes).length)contents.winterNotes=notes;
+      }else{
         const memory=cleanOccasionMemory(req.body.occasionMemory)||cleanOccasionMemory(d.contents.occasionMemory);
         if(memory)contents.occasionMemory=memory;
       }
@@ -518,7 +524,13 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       canRewrite(d,req.body.revision);
       const proposal=req.body.proposition;
       assert(typeof proposal==='string'&&proposal.length<12000&&sameToken(req.body.preuve,rewriteProof(d,proposal)),400,'Proposition non reconnue.');
-      await tx.query('update selfserve_drafts set contents=contents || $2::jsonb,revision=revision+1,updated_at=now() where id=$1',[d.id,proposal]);
+      const accepted=JSON.parse(proposal);
+      if(d.template==='joyeuses-fetes'&&d.contents.winterNotes){
+        const notes=cleanWinterNotes(d.contents.winterNotes);
+        for(const key of Object.keys(notes))if(accepted[key])delete notes[key];
+        accepted.winterNotes=notes;
+      }
+      await tx.query('update selfserve_drafts set contents=contents || $2::jsonb,revision=revision+1,updated_at=now() where id=$1',[d.id,JSON.stringify(accepted)]);
     });
     res.redirect(303,pathTo(req.params.id)+'/apercu');
   });
@@ -571,7 +583,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         ? (classicFor(req)?{}:{designVersion:'cinema',fetesBook:true,decorHeading:d.contents.decorHeading??'',festiveMoments:true,immersiveEdition:true,edition2026:true,winterStoryEdition:true})
         : {birthdayBook:true,edition2026:true};
       await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
-        select $1,id,(contents - 'occasionMemory') || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
+        select $1,id,(contents - 'occasionMemory' - 'winterNotes') || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
       await tx.query('update selfserve_drafts set current_order_id=$2,claim_email=null,updated_at=now() where id=$1',[d.id,created.id]);
       await addHistory(tx,created.id,'checkout','Aperçu privé validé avant ouverture de Stripe');
       return created;

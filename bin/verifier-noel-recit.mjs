@@ -7,7 +7,14 @@ assert.equal(process.env.APP_MODE,'test','Cette recette utilise uniquement le st
 assert.equal(process.env.CHECKOUT_ENABLED,'false','Le paiement doit être désactivé dans la recette.');
 const origin='http://127.0.0.1:3000';
 const cookies=new Map();
-async function request(path,body,studio=false){
+async function errorDetail(res){
+  const payload=await res.json().catch(()=>null);
+  const message=payload?.error?.message??payload?.error??payload?.message;
+  if(typeof message!=='string'||!message.trim())return 'aucun message d’erreur JSON';
+  return message.replace(/https?:\/\/[^\s]+|[\w.+-]+@[\w.-]+\.[\w-]+|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|\bsk-[\w-]+|\b(?:Bearer\s+|(?:cookie|token|key|password)\s*[:=]\s*)[^\s;]+|\b[\w-]{32,}\b/giu,'[masqué]')
+    .replace(/\s+/gu,' ').trim().slice(0,200);
+}
+async function request(path,body,studio=false,step=''){
   const headers={Cookie:[...cookies].map(([key,value])=>key+'='+value).join('; ')};
   if(body)headers.Origin=origin;
   if(studio)headers['X-Studio']='1';
@@ -17,7 +24,10 @@ async function request(path,body,studio=false){
     const pair=entry.split(';')[0],equals=pair.indexOf('=');
     cookies.set(pair.slice(0,equals),pair.slice(equals+1));
   }
-  assert.ok(res.ok||res.status===303,path.split('/').at(-1)+' HTTP '+res.status);
+  if(!res.ok&&res.status!==303){
+    const endpoint=path.split('/').at(-1).replace(/^[\da-f-]{36}$/iu,'éditeur');
+    throw new Error([step,endpoint,'HTTP '+res.status,await errorDetail(res)].filter(Boolean).join(' · '));
+  }
   return res;
 }
 const attr=(node,name)=>node?.attrs?.find(item=>item.name===name)?.value;
@@ -46,33 +56,92 @@ function sharedRun(a,b){
   }
   return best;
 }
-const brief='Cette année, nous avons fait le sapin en famille avec nos deux fils : le premier a 6 ans et le dernier 1 an.';
-const created=await request('/creer/brouillons',new URLSearchParams({modele:'joyeuses-fetes',nouvelle:'1'}));
-assert.equal(created.status,303);
-const draft=created.headers.get('location');
-assert.match(draft,/^\/creer\/brouillons\/[\da-f-]+$/);
-const editor=descendants(parse(await(await request(draft)).text()));
-const fields=new URLSearchParams({title:'Joyeuses fêtes',revision:attr(editor.find(n=>attr(n,'name')==='revision'),'value')});
-assert.match(fields.get('revision'),/^\d+$/);
-const history=[],photoDecisions=new Set(),written=new Set();
-async function save(form=fields){
-  const saved=await(await request(draft+'/enregistrer',form,true)).json();
-  assert.ok(saved.revision>Number(fields.get('revision')),'Le brouillon doit être enregistré.');
-  fields.set('revision',String(saved.revision));
-  return saved;
+function privateNotes(controls){
+  const field=controls.find(n=>attr(n,'name')==='winterNotes'&&attr(n,'type')==='hidden');
+  assert.ok(field,'Le champ privé pour reprendre les souvenirs est absent du studio.');
+  const result=JSON.parse(attr(field,'value')||'{}');
+  assert.ok(result&&typeof result==='object'&&!Array.isArray(result),'Les notes privées sont illisibles.');
+  return result;
 }
-async function turn(step,message,extra={}){
-  const input={step,message,history,photoDecisions:[...photoDecisions],...extra};
-  const answer=await(await request(draft+'/conversation',JSON.stringify(input),true)).json();
-  assert.equal(answer.mode,'openai','La recette doit interroger le guide réel.');
-  assert.ok(answer.reply?.trim(),'Réponse du guide absente.');
-  for(const [key,value] of Object.entries(answer.patch||{})){
-    fields.set(key,value);written.add(key);
+const chapterKeys=['familyStory','decorStory'];
+const narrative=['title','message','familyHeading','familyStory','decorHeading','decorStory','ending'];
+const artFields=['artWorld','artLayout','artPace','artOrder'];
+async function newStudio(){
+  const created=await request('/creer/brouillons',new URLSearchParams({modele:'joyeuses-fetes',nouvelle:'1'}));
+  assert.equal(created.status,303);
+  const draft=created.headers.get('location');
+  assert.match(draft,/^\/creer\/brouillons\/[\da-f-]+$/);
+  const editor=descendants(parse(await(await request(draft)).text()));
+  const fields=new URLSearchParams({title:'Joyeuses fêtes',revision:attr(editor.find(n=>attr(n,'name')==='revision'),'value')});
+  assert.match(fields.get('revision'),/^\d+$/);
+  const history=[],photoDecisions=new Set(),written=new Map(),notes=privateNotes(editor);
+  fields.set('winterNotes',JSON.stringify(notes));
+  const fieldValue=key=>(fields.get(key)||'').trim();
+  const guideMayWrite=key=>written.has(key)?written.get(key)===fieldValue(key):!fieldValue(key);
+  function eligibleForComposition(){
+    const allowed=new Set(narrative.filter(key=>written.has(key)&&guideMayWrite(key)));
+    if(fieldValue('title')==='Joyeuses fêtes')allowed.add('title');
+    for(const key of ['message','ending'])if(!fieldValue(key)&&guideMayWrite(key))allowed.add(key);
+    for(const key of chapterKeys){
+      if(notes[key]&&guideMayWrite(key))allowed.add(key);
+      const heading=key.replace('Story','Heading');
+      if((fieldValue(key)||allowed.has(key))&&!fieldValue(heading)&&guideMayWrite(heading))allowed.add(heading);
+    }
+    return [...allowed];
   }
-  await save();
-  history.push({role:'user',text:message,step},{role:'assistant',text:answer.reply,step,needsDetail:Boolean(answer.needsDetail)});
-  return answer;
+  async function save(form=fields,step='photo'){
+    const saved=await(await request(draft+'/enregistrer',form,true,step)).json();
+    assert.ok(saved.revision>Number(fields.get('revision')),'Le brouillon doit être enregistré.');
+    fields.set('revision',String(saved.revision));
+    return saved;
+  }
+  async function turn(step,message,extra={}){
+    const before=new Map(fields);
+    const input={step,message,history:history.slice(-6),deferredStories:{...notes},photoDecisions:[...photoDecisions],...extra};
+    const answer=await(await request(draft+'/conversation',JSON.stringify(input),true,step)).json();
+    assert.equal(answer.mode,'openai','La recette doit interroger le guide réel.');
+    assert.ok(answer.reply?.trim(),'Réponse du guide absente.');
+    for(const [key,value] of Object.entries(answer.patch||{})){
+      if(typeof value!=='string'||(fields.get(key)||'')!==(before.get(key)||''))continue;
+      if(step==='finale'&&!input.eligible.includes(key)&&!artFields.includes(key))continue;
+      if(chapterKeys.includes(key)&&value.trim())delete notes[key];
+      fields.set(key,value);
+      if(narrative.includes(key))written.set(key,value);
+    }
+    if(answer.deferredStory){
+      const {field,source}=answer.deferredStory;
+      assert.ok(chapterKeys.includes(field)&&typeof source==='string'&&source.trim(),'La note différée ne désigne pas un chapitre valide.');
+      if(fieldValue(field)===(before.get(field)||'').trim()&&guideMayWrite(field))notes[field]=source.trim();
+    }
+    fields.set('winterNotes',JSON.stringify(notes));
+    await save(fields,step);
+    history.push({role:'user',text:message,step},{role:'assistant',text:answer.reply,step,needsDetail:Boolean(answer.needsDetail)});
+    return answer;
+  }
+  async function compose(){
+    const reloadedEditor=descendants(parse(await(await request(draft)).text()));
+    const persisted=privateNotes(reloadedEditor);
+    assert.ok(Object.keys(notes).length===Object.keys(persisted).length&&Object.keys(notes).every(key=>notes[key]===persisted[key]),
+      'La note privée doit survivre au rechargement de l’atelier.');
+    const composed=await turn('finale','Composer la carte',{eligible:eligibleForComposition(),history:history.filter(x=>x.role==='user'&&x.step!=='letters').slice(-6)});
+    assert.ok(!composed.compositionPending,'Le guide a gardé une composition en attente.');
+    assert.ok(!Object.keys(notes).length,'Il reste un souvenir qui n’a pas été rédigé.');
+    const finishedEditor=descendants(parse(await(await request(draft)).text()));
+    assert.ok(!Object.keys(privateNotes(finishedEditor)).length,'La note du chapitre composé doit être retirée du brouillon.');
+    const dom=descendants(parse(await(await request(draft+'/apercu')).text()));
+    const card=dom.find(n=>hasClass(n,'mf-card'));
+    assert.ok(card,'Carte de Noël absente de l’aperçu privé.');
+    const nodes=descendants(card);
+    assert.ok(!nodes.some(n=>attr(n,'name')==='winterNotes'),'Le champ privé ne doit jamais être inclus dans la carte.');
+    const opening=content(nodes.find(n=>attr(n,'data-mys-label')==='Message de fêtes')).trim();
+    const chapters=nodes.filter(n=>hasClass(n,'mf-memory-text')).map(n=>content(n).trim()).filter(Boolean);
+    return {nodes,opening,chapters};
+  }
+  return {draft,editor,fields,photoDecisions,turn,save,compose};
 }
+
+const brief='Cette année, nous avons fait le sapin en famille avec nos deux fils : le premier a 6 ans et le dernier 1 an.';
+const {draft,editor,fields,photoDecisions,turn,save,compose}=await newStudio();
 const recipient=await turn('opening','Pour mes amis.');
 assert.equal(recipient.next,'family');
 const memory=await turn(recipient.next,brief);
@@ -111,16 +180,7 @@ const prefix=slot==='photo'?'photo':'venue';
 fields.set(prefix+'Caption',direction.caption);fields.set(prefix+'Placement',direction.placement);
 await save();
 
-const narrative=['title','message','familyHeading','familyStory','decorHeading','decorStory','ending'];
-const eligible=narrative.filter(key=>written.has(key)||['title','message','ending'].includes(key)||
-  (key==='familyHeading'&&fields.get('familyStory'))||(key==='decorHeading'&&fields.get('decorStory')));
-await turn('finale','Composer la carte',{eligible,history:history.filter(x=>x.role==='user'&&x.step!=='letters').slice(-6)});
-const dom=descendants(parse(await(await request(draft+'/apercu')).text()));
-const card=dom.find(n=>hasClass(n,'mf-card'));
-assert.ok(card,'Carte de Noël absente de l’aperçu privé.');
-const nodes=descendants(card);
-const opening=content(nodes.find(n=>attr(n,'data-mys-label')==='Message de fêtes')).trim();
-const chapters=nodes.filter(n=>hasClass(n,'mf-memory-text')).map(n=>content(n).trim()).filter(Boolean);
+const {nodes,opening,chapters}=await compose();
 console.log('NOEL_OUVERTURE_FICTIVE',JSON.stringify(opening));
 console.log('NOEL_SOUVENIR_FICTIF',JSON.stringify(chapters.join('\n\n')));
 assert.ok(opening&&chapters.length,'Il faut des vœux et au moins un souvenir distinct.');
@@ -176,3 +236,25 @@ const photoStory=content(pageNodes.find(n=>hasClass(n,'mf-memory-text')));
 assert.match(words(photoStory).join(' '),/\b(?:sapin|arbre)\b/,'La photo doit accompagner le passage qui évoque le sapin.');
 assert.ok(pageNodes.some(n=>hasClass(n,'mys-photo-caption')&&content(n)===direction.caption),'La légende doit être lisible auprès de la photo.');
 console.log('NOEL_RECIT_REECRIT_DEUX_AGES_VOEUX_SOUVENIR_ET_PHOTO_VALIDES');
+
+const bakingBrief='À Noël mon frère et moi avons ressorti le vieux moule à biscuits en forme de lune de notre grand-mère.';
+const baking=await newStudio();
+assert.notEqual(baking.draft,draft,'Les deux familles doivent avoir des brouillons distincts.');
+const family=await baking.turn('opening','Pour ma famille.');
+assert.equal(family.next,'family');
+const bakingTurn=await baking.turn(family.next,bakingBrief);
+if(bakingTurn.photoOffer?.slot)baking.photoDecisions.add(bakingTurn.photoOffer.slot);
+const otherCard=await baking.compose();
+assert.ok(otherCard.opening&&otherCard.chapters.some(Boolean),'La deuxième carte a besoin de vœux et d’un récit.');
+const otherText=otherCard.chapters.join(' ');
+const bakingStory=normalized(otherText);
+assert.match(bakingStory,/\b(?:moule|emporte piece|decoupoir)s?\b/u,'Le moule à biscuits doit rester dans le souvenir.');
+assert.match(bakingStory,/\b(?:lune|lunaire)s?\b/u,'La forme de lune doit rester dans le souvenir.');
+assert.match(bakingStory,/\b(?:grand mere|grand maman|mamie|mamy|aieule)\b/u,'La grand-mère doit rester dans le souvenir.');
+const otherEnding=otherCard.nodes.filter(n=>hasClass(n,'mf-ending')).map(content);
+const otherTitle=otherCard.nodes.filter(n=>['h1','h2'].includes(n.tagName)).map(content);
+for(const part of [otherCard.opening,...otherCard.chapters,...otherEnding,...otherTitle]){
+  assert.doesNotMatch(normalized(part),/\bsapin\b|\b(?:deux|2) (?:fils|garcons)\b/u,'La deuxième carte a récupéré une scène étrangère.');
+  assert.ok(sharedRun(part,bakingBrief)<Math.ceil(words(bakingBrief).length*.85),'Le souvenir du moule à biscuits a été recopié.');
+}
+console.log('NOEL_AUTRE_FAMILLE_MOULE_LUNE_ET_GRAND_MERE_VALIDES');

@@ -330,11 +330,29 @@ if(storyGuide&&form){
   const savedLines=[];
   const storageKey='mys:guide:v2:'+storyGuide.dataset.turnEndpoint;
   const noel=storyGuide.dataset.occasion==='joyeuses-fetes';
-  const compositionVersion=()=>noel?'recit-noel-2:'+form.elements.revision.value:form.elements.revision.value;
+  const compositionVersion=()=>noel?'recit-noel-3:'+form.elements.revision.value:form.elements.revision.value;
   const narrativeKeys=['title','message','story','familyHeading','familyStory','decorHeading','decorStory','elvesNote','santaNote','ending'];
   let busy=false,closed=false,needsDetail=false,pendingTurn=null;
   const fieldValue=key=>form.elements.namedItem(key)?.value.trim()||'';
   const hasText=()=>narrativeKeys.some(key=>key!=='title'&&fieldValue(key));
+  const winterChapters=['familyStory','decorStory'];
+  function winterSources(){
+    if(!noel)return {};
+    let value;
+    try{value=JSON.parse(fieldValue('winterNotes'));}catch{return {};}
+    return Object.fromEntries(winterChapters.filter(key=>typeof value?.[key]==='string'&&value[key].trim())
+      .map(key=>[key,value[key].trim()]));
+  }
+  function setWinterSource(key,source){
+    const control=noel&&form.elements.namedItem('winterNotes');
+    if(!control||!winterChapters.includes(key))return;
+    const notes=winterSources();
+    if((notes[key]||'')===source)return;
+    if(source)notes[key]=source;
+    else delete notes[key];
+    control.value=JSON.stringify(notes);
+    control.dispatchEvent(new Event('input',{bubbles:true}));
+  }
   function occasionSources(){
     if(noel)return null;
     let memory;
@@ -342,7 +360,7 @@ if(storyGuide&&form){
     return memory&&(memory.notes?.some?.(value=>typeof value==='string'&&value.trim())||
       ['audience','dateText','time','place'].some(key=>typeof memory[key]==='string'&&memory[key].trim()))?memory:null;
   }
-  const canCompose=()=>hasText()||Boolean(occasionSources());
+  const canCompose=()=>hasText()||Object.keys(winterSources()).length>0||Boolean(occasionSources());
   const selectStep=key=>{if(Array.from(step.options).some(option=>option.value===key))step.value=key;};
   function remember(){
     // Only this browser tab can resume its private dialogue. The card itself is saved on the server.
@@ -399,6 +417,7 @@ if(storyGuide&&form){
   form.addEventListener('input',event=>{
     if(event.isTrusted&&narrativeKeys.includes(event.target.name)){
       manualEdits.add(event.target.name);guidedWrites.delete(event.target.name);
+      setWinterSource(event.target.name,'');
       remember();
     }
   });
@@ -562,7 +581,9 @@ if(storyGuide&&form){
     composeLink.setAttribute('aria-busy','true');
     try{
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
-      if(composedRevision===compositionVersion()){
+      const deferredStories=winterSources();
+      const waiting=Object.keys(deferredStories).filter(key=>!manualEdits.has(key));
+      if(!waiting.length&&composedRevision===compositionVersion()){
         window.location.assign(composeLink.href);return;
       }
       const eligible=[...guidedWrites.entries()].filter(([key,value])=>fieldValue(key)===value)
@@ -570,33 +591,42 @@ if(storyGuide&&form){
       const allowEmpty=key=>{
         if(form.elements.namedItem(key)&&!fieldValue(key)&&!manualEdits.has(key)&&!eligible.includes(key))eligible.push(key);
       };
-      if(noel&&(fieldValue('familyStory')||fieldValue('decorStory'))){
+      if(noel&&(waiting.length||fieldValue('familyStory')||fieldValue('decorStory'))){
+        // A stored source on an occupied chapter was accepted only for guide-written prose.
+        // A direct edit removes it in the same draft save, including in another tab.
+        for(const key of waiting)if(!eligible.includes(key))eligible.push(key);
         if(fieldValue('title')==='Joyeuses fêtes'&&!manualEdits.has('title')&&!eligible.includes('title'))eligible.push('title');
         for(const key of ['message','ending'])allowEmpty(key);
-        if(fieldValue('familyStory'))allowEmpty('familyHeading');
-        if(fieldValue('decorStory'))allowEmpty('decorHeading');
+        if(fieldValue('familyStory')||waiting.includes('familyStory'))allowEmpty('familyHeading');
+        if(fieldValue('decorStory')||waiting.includes('decorStory'))allowEmpty('decorHeading');
       }else if(!noel&&canCompose()){
         allowEmpty('message');
         if(occasionSources()||history.some(item=>item.role==='user'&&item.step!=='opening'))allowEmpty('story');
         if(fieldValue('title')===storyGuide.dataset.initialTitle&&!manualEdits.has('title')&&!eligible.includes('title'))eligible.push('title');
       }
+      let pending=false;
       if(canCompose()){
         const artFields=['artWorld','artLayout','artPace','artOrder','artScene','artLight'];
         const before=new Map([...eligible,...artFields].map(key=>[key,form.elements.namedItem(key)?.value]));
         try{
           const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},
-            body:JSON.stringify({step:'finale',message:'Composer la carte',eligible,photoDecisions:[...offeredPhotos],history:history.filter(item=>item.role==='user'&&item.step!=='letters').slice(-6)})});
+            body:JSON.stringify({step:'finale',message:'Composer la carte',eligible,...(noel?{deferredStories}:{}),photoDecisions:[...offeredPhotos],history:history.filter(item=>item.role==='user'&&item.step!=='letters').slice(-6)})});
           if(!answer.ok)throw new Error('Finale indisponible');
           const result=await answer.json();
           if(!result?.patch||typeof result.patch!=='object')throw new Error('Finale indisponible');
           for(const [key,value] of Object.entries(result?.patch||{})){
             const field=form.elements.namedItem(key);
             if(!before.has(key)||!field||field.value!==before.get(key)||typeof value!=='string')continue;
+            if(waiting.includes(key)){
+              if(manualEdits.has(key)||!value.trim()||winterSources()[key]!==deferredStories[key])continue;
+              setWinterSource(key,'');
+            }
             if(field.value===value)continue;
             field.value=value;
             field.dispatchEvent(new Event('input',{bubbles:true}));
             if(eligible.includes(key))guidedWrites.set(key,value);
           }
+          pending=noel&&(result.compositionPending===true||waiting.some(key=>winterSources()[key]));
         }catch{
           savedLink.hidden=false;
           guideStatus.textContent='Vos mots sont enregistrés. La composition n’a pas abouti cette fois.';
@@ -604,6 +634,13 @@ if(storyGuide&&form){
         }
       }
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
+      if(pending){
+        composedRevision='';
+        savedLink.hidden=false;
+        guideStatus.textContent='Les passages prêts sont enregistrés. Vous pouvez relancer la rédaction du chapitre restant.';
+        remember();
+        return;
+      }
       composedRevision=compositionVersion();
       remember();
       window.location.assign(composeLink.href);
@@ -641,7 +678,13 @@ if(storyGuide&&form){
     offeredPhotos.delete(restoredPhoto.slot);
     offerPhoto(restoredPhoto);
   }
-  if(restoreReview&&canCompose())complete(false);
+  if(restoreReview&&canCompose()){
+    complete(false);
+    if(Object.keys(winterSources()).length){
+      savedLink.hidden=false;
+      composeLink.textContent='Réessayer la composition';
+    }
+  }
   showChoices(needsDetail);
   const normalizedLine=value=>String(value||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   function showExcerpt(written,text){
@@ -679,7 +722,7 @@ if(storyGuide&&form){
       if(pendingTurn?.text===text&&pendingTurn.selected===selected){
         data=pendingTurn.data;
       }else{
-        const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify({step:selected,message:text,photoDecisions:[...offeredPhotos],history:history.slice(-6)})});
+        const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify({step:selected,message:text,...(noel?{deferredStories:winterSources()}:{}),photoDecisions:[...offeredPhotos],history:history.slice(-6)})});
         if(!answer.ok){
           const reason={429:'Le guide a atteint sa limite de demandes. Réessayez plus tard.',409:'Le brouillon a changé. Rechargez la page pour le reprendre.',404:'Le guide ou ce brouillon est indisponible.',503:'Le service de rédaction est momentanément indisponible.'};
           throw new Error(reason[answer.status]||'Le serveur ne peut pas répondre pour le moment.');
@@ -692,10 +735,18 @@ if(storyGuide&&form){
           const control=form.elements.namedItem(key);
           if(!control||(!['text','textarea','date'].includes(control.type)&&!(['audience','artScene','artLight','occasionMemory'].includes(key)&&control.type==='hidden'))||typeof value!=='string')continue;
           if(control.value!==before.get(key)){protectedEdits++;continue;}
+          if(value.trim()&&winterChapters.includes(key))setWinterSource(key,'');
           if(control.value===value)continue;
           control.value=value;
           control.dispatchEvent(new Event('input',{bubbles:true}));
           if(narrativeKeys.includes(key)){manualEdits.delete(key);guidedWrites.set(key,value);written.push(key);}
+        }
+        const note=data.deferredStory;
+        if(noel&&winterChapters.includes(note?.field)&&typeof note.source==='string'&&note.source.trim()){
+          const key=note.field;
+          const value=fieldValue(key);
+          if(value===before.get(key)?.trim()&&!manualEdits.has(key)&&(!value||guidedWrites.get(key)===value||winterSources()[key]))
+            setWinterSource(key,note.source.trim());
         }
         pendingTurn={text,selected,data,written,protectedEdits};
       }

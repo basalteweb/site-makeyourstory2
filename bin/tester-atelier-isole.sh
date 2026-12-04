@@ -23,4 +23,7 @@ docker run -d --name "$app" --network "$net" --env-file <(docker exec makeyourst
   -e DATABASE_URL="postgres://postgres:$password@$db:5432/postgres" "$image" >/dev/null
 for i in {1..45}; do docker exec "$app" node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1))" >/dev/null 2>&1 && break; sleep 1; done
 if [[ $scope == complet ]]; then docker exec "$app" node bin/verifier-atelier-occasions.mjs; fi
-docker exec "$app" node bin/verifier-noel-recit.mjs
+if ! docker exec "$app" node bin/verifier-noel-recit.mjs; then
+  docker logs "$app" 2>&1 | grep 'RECETTE_REDACTION_NOEL' | tail -15 || true
+  exit 1
+fi

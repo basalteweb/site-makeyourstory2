@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {storyMode,storyTurn,storyTurnInput} from '../server/story-dialogue.mjs';
+import {cleanWinterNotes,storyMode,storyTurn,storyTurnInput} from '../server/story-dialogue.mjs';
 const demo={MYS_DIALOGUE_TRANSCRIPTION:'demo'};
 test('mode démo : deux souvenirs distincts, reprise libre du second sans toucher au premier',async()=>{
   assert.equal(storyMode({}),null);
@@ -101,7 +101,11 @@ test('un souvenir concret survit à une sortie passe-partout et aux consignes re
  const message='On a fait un tour de grande roue avec ma sœur.';
  const fetchImpl=async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{decorStory:'Le sapin, sans autre détail.',decorHeading:'La maison s’illumine'}})}]}]})});
  const data=storyTurnInput({step:'decor',message},{});
- await assert.rejects(storyTurn(data,{env,fetchImpl}),{status:503});
+ const turn=await storyTurn(data,{env,fetchImpl});
+ assert.deepEqual(turn.deferredStory,{field:'decorStory',source:message});
+ assert.equal(turn.patch.decorStory,undefined);
+ assert.equal(turn.patch.decorHeading,undefined);
+ assert.equal(turn.photoOffer.slot,'venue_photo');
  assert.equal(data.message,message);
  assert.deepEqual(data.current,{});
 });
@@ -138,7 +142,9 @@ test('avant Noël, un plan ne devient pas un souvenir ; un vrai souvenir reste r
    assert.match(JSON.parse(options.body).instructions,/un fait déjà vécu reste au passé seulement si le client l’indique/);
    return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{familyStory:story,familyHeading:'Le dessert de Mamie'}})}]}]})};
  };
- await assert.rejects(storyTurn(storyTurnInput({step:'family',message:plan},{}),{env,fetchImpl:fetchWith('On a partagé le dessert de Mamie au réveillon.')}),{status:503});
+ const preserved=await storyTurn(storyTurnInput({step:'family',message:plan},{}),{env,fetchImpl:fetchWith('On a partagé le dessert de Mamie au réveillon.')});
+ assert.deepEqual(preserved.deferredStory,{field:'familyStory',source:plan});
+ assert.equal(preserved.patch.familyStory,undefined);assert.equal(preserved.photoOffer,undefined);
  const better='Au réveillon, on gardera une petite place pour le dessert de Mamie. Vivement qu’on se passe les parts !';
  const right=await storyTurn(storyTurnInput({step:'family',message:plan},{}),{env,fetchImpl:fetchWith(better)});
  assert.equal(right.patch.familyStory,better);
@@ -348,7 +354,7 @@ test('la finale répare les anciens doublons, même si le modèle laisse le chap
   assert.equal(options.calls,2);assert.equal(final.patch.message,treeOpening);assert.equal(final.patch.familyStory,treeChapter);
   assert.equal(final.patch.decorStory,undefined);
 });
-test('deux essais qui recopient, inventent des prénoms ou attribuent un geste inédit ne publient pas une composition de Noël',async()=>{
+test('la relecture conserve le vœu, puis diffère un chapitre dont même la réparation ciblée répète ou invente des faits',async()=>{
   const current={message:treeNote,familyStory:treeNote};
   for(const invalid of [
     treeNote,'Nos deux enfants s’appellent René et Ambre. Six ans et un an, réunis pour le sapin.',
@@ -357,8 +363,12 @@ test('deux essais qui recopient, inventent des prénoms ou attribuent un geste i
   ]){
     const options=christmasModel([{patch:{message:treeOpening,familyStory:invalid}}]);
     const raw={step:'finale',message:'Proposez une nouvelle rédaction complète',eligible:['message','familyStory']};
-    await assert.rejects(storyTurn(storyTurnInput(raw,current),options),{status:503});
-    assert.equal(options.calls,2);assert.equal(current.familyStory,treeNote);
+    const result=await storyTurn(storyTurnInput(raw,current),options);
+    assert.equal(options.calls,3);assert.equal(current.familyStory,treeNote);
+    assert.equal(result.compositionPending,true);assert.equal(result.patch.message,treeOpening);
+    assert.deepEqual(result.deferredStory,{field:'familyStory',source:treeNote});
+    assert.equal(result.patch.familyStory,undefined);
+    assert.doesNotMatch(Object.values(result.patch).join(' '),/s’appellent René|première boule|du bout des doigts/);
   }
 });
 
@@ -440,4 +450,81 @@ test('les titres et intertitres proposent un angle sans annoncer à nouveau les 
     const result=await storyTurn(data,options);
     assert.equal(options.calls,2);assert.equal(result.patch[key],'À leur hauteur');assert.equal(result.patch.familyStory,undefined);
   }
+});
+
+test('un souvenir de pâtisserie conserve son vœu et sa relance pendant la réparation ciblée du chapitre',async()=>{
+  const source='Nous avons préparé des sablés en forme de lune avec notre fille de huit ans.';
+  const wish='Les amis, je vous souhaite un Noël qui se prolonge bien après le dernier soir de décembre.';
+  const chapter='À huit ans, notre fille a fait la lune. Une lune en sablé, préparée ensemble. Si je pouvais vous glisser quelque chose dans cette enveloppe, ce serait elle.';
+  const question='Et ces lunes, vous les avez faites pour qui ?';
+  const wrong={patch:{message:wish,familyHeading:'Nos huit ans de Noël',familyStory:source},reply:question,next:'family'};
+  const data=storyTurnInput({step:'family',message:source},{audience:'mes amis'});
+  const calls=[];
+  const options=christmasModel([wrong,wrong,{patch:{familyStory:chapter,message:'Écrasement interdit'}}],(input,attempt)=>{
+    if(attempt)calls.push(input);
+  });
+  const result=await storyTurn(data,options);
+  assert.equal(options.calls,3);
+  assert.deepEqual(calls[0].champsAReprendre,['familyHeading','familyStory']);
+  assert.deepEqual(calls[1].champsAReprendre,['familyStory']);
+  assert.equal(calls[1].sourcesConfiees.familyStory,source);
+  assert.match(calls[1].pointsAReprendre.join(' '),/phrase du brief/);
+  assert.equal(result.patch.message,wish);assert.equal(result.patch.familyHeading,undefined);
+  assert.equal(result.patch.familyStory,chapter);assert.equal(result.reply,question);
+});
+test('les notes privées rejoignent une scène différée, après rechargement et jusqu’à sa composition',async()=>{
+  const source='On a fait un tour de grande roue avec ma sœur.';
+  const addition='Elle avait choisi la cabine bleue.';
+  const narrative='Tout en haut, il n’y avait que nous deux. De notre tour de grande roue, je garde la couleur choisie par ma sœur : le bleu de notre cabine.';
+  const wrong={patch:{decorStory:'La roue évoque un moment simple.'}};
+  const state={audience:'mes amis',winterNotes:JSON.stringify({decorStory:source}),message:'Joyeux Noël, les amis !'};
+  const raw={step:'decor',message:addition};
+  const turn=await storyTurn(storyTurnInput(raw,state),christmasModel([wrong]));
+  assert.deepEqual(turn.deferredStory,{field:'decorStory',source:source+'\n'+addition});
+  assert.equal(turn.patch.decorStory,undefined);
+  const reopened={...state,winterNotes:JSON.stringify({decorStory:turn.deferredStory.source})};
+  const model=christmasModel([{patch:{decorStory:narrative}}],input=>{
+    assert.equal(input.deferredStories.decorStory,source+'\n'+addition);
+    assert.deepEqual(input.eligible,['decorStory']);
+  });
+  const result=await storyTurn(storyTurnInput({step:'finale',message:'Composer la carte',eligible:['decorStory']},reopened),model);
+  assert.equal(model.calls,1);assert.equal(result.patch.decorStory,narrative);
+  assert.equal(result.compositionPending,undefined);
+  assert.deepEqual(storyTurnInput({...raw,deferredStories:{}},reopened).deferredStories,{});
+  const bounded=cleanWinterNotes(JSON.stringify({familyStory:'🎄'.repeat(2600),decorStory:'  Des lumières  ',unexpected:'élément privé'}));
+  assert.equal(Array.from(bounded.familyStory).length,2000);
+  assert.equal(bounded.decorStory,'Des lumières');assert.deepEqual(Object.keys(bounded),['familyStory','decorStory']);
+});
+test('l’échec HTTP du fournisseur ne journalise que son statut, dans la recette isolée',async t=>{
+  const log=t.mock.method(console,'info',()=>{});
+  const data=storyTurnInput({step:'family',message:'On a partagé les biscuits avec ma sœur.'},{});
+  for(const mode of ['production','test']){
+    const env={APP_MODE:mode,MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'synthetic-fixture',MYS_DIALOGUE_MODEL:'test',MYS_DIALOGUE_PUBLIC_ENABLED:'true'};
+    await assert.rejects(storyTurn(data,{env,fetchImpl:async()=>({ok:false,status:429})}),{status:503});
+    assert.equal(log.mock.callCount(),mode==='test'?1:0);
+  }
+  assert.equal(log.mock.calls[0].arguments[0],'RECETTE_REDACTION_NOEL');
+  assert.deepEqual(JSON.parse(log.mock.calls[0].arguments[1]),{stage:'provider',step:'family',status:429});
+});
+test('une confirmation privée de premier Noël et un destinataire sont repris après rechargement',async()=>{
+  const source='Nous avons pris le bateau avec notre fille pour son premier Noël.';
+  const wish='Joyeux Noël, les amis !';
+  const narrative='Son premier Noël aura le goût du large. Notre fille était avec nous sur ce bateau.';
+  const state={audience:'mes amis',winterNotes:JSON.stringify({decorStory:source})};
+  const raw={step:'finale',message:'Composer la carte',eligible:['message','decorStory']};
+  const result=await storyTurn(storyTurnInput(raw,state),christmasModel([{patch:{decorStory:narrative}}]));
+  assert.equal(result.patch.decorStory,narrative);assert.ok(result.patch.message.startsWith(wish));
+  assert.equal(result.compositionPending,undefined);
+});
+test('un âge manquant au deuxième souvenir ne déclenche pas la réécriture du premier',async()=>{
+  const field='decorStory';
+  const state={familyStory:otherScene,decorStory:'Notre fils de neuf ans connaît déjà ce morceau de violon.'};
+  const raw={step:'finale',message:'Composer la carte',eligible:['familyStory','decorStory']};
+  const first={patch:{familyStory:otherScene,decorStory:'Notre garçon connaît le violon de chez nous.'}};
+  const revision={patch:{decorStory:'Neuf ans, et déjà ce morceau de violon si familier à notre fils.'}};
+  const requests=[];
+  const opts=christmasModel([first,revision],(input,attempt)=>{if(attempt)requests.push(input.champsAReprendre);});
+  const result=await storyTurn(storyTurnInput(raw,state),opts);
+  assert.deepEqual(requests,[[field]]);assert.equal(result.patch.familyStory,otherScene);
+  assert.equal(result.patch.decorStory,revision.patch.decorStory);
 });

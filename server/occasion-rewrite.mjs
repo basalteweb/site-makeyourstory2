@@ -79,7 +79,9 @@ export async function proposeDraftRewrite(slug,state={},options={}){
     // a previously empty practical field, while keeping populated fields fixed.
     eligible=[...ordinaryKeys,...['program','details'].filter(k=>!state[k])];
   }else if(christmas){
-    result=(await storyTurn(storyTurnInput(raw,state),options)).patch;
+    const revision=await storyTurn(storyTurnInput(raw,state),options);
+    assert(!revision.compositionPending,503,'Un souvenir reste à rédiger. Votre brouillon est conservé.');
+    result=revision.patch;
   }else{
     result=(await occasionTurn(slug,raw,state,{},options)).patch;
   }
