@@ -65,6 +65,7 @@ restore(){
   exit "$result"
 }
 trap restore EXIT
+trap 'printf "ECHEC_NOEL ligne %s : %s\n" "$LINENO" "${BASH_COMMAND%% *}" >&2' ERR
 trap 'exit 130' INT
 trap 'exit 143' TERM
 appChanged=1
@@ -112,28 +113,44 @@ JS
 compose up -d --no-deps --force-recreate --no-build --wait --wait-timeout 120 app
 localRoot=http://127.0.0.1:3000
 publicRoot=https://makeyourstory.fr
+request(){
+  local uri=$1; shift
+  if [[ "$uri" == https://makeyourstory.fr/* ]]; then
+    curl --resolve makeyourstory.fr:443:127.0.0.1 --noproxy '*' -sS --max-time 15 "$@" "$uri"
+  else
+    curl --noproxy '*' -sS --max-time 15 "$@" "$uri"
+  fi
+}
+page_check(){
+  local root=$1 route=$2 result=$3 status
+  status=$(request "$root$route" -o "$safe/$result" -w '%{http_code}')
+  printf 'CONTROLE %s %s : %s\n' "$root" "$route" "$status"
+  test "$status" = 200
+}
 smoke(){
-  local root=$1
-  curl -fsS --max-time 15 "$root/healthz" > "$safe/health.json"
+  local root=$1 space
+  page_check "$root" /healthz health.json
   grep -q '"status":"ok"' "$safe/health.json"
-  curl -fsS --max-time 15 "$root/" > "$safe/home.html"
+  page_check "$root" / home.html
   grep -q 'Les beaux moments' "$safe/home.html"
   grep -q 'Joyeuses fêtes' "$safe/home.html"
   grep -q 'Éternité' "$safe/home.html"
   if grep -qi 'Album Émotion' "$safe/home.html"; then return 1; fi
-  curl -fsS --max-time 15 "$root/tarifs.html" > "$safe/prices.html"
+  page_check "$root" /tarifs.html prices.html
   test "$(grep -o '9,90' "$safe/prices.html" | wc -l)" = 2
   if grep -q '14,90' "$safe/prices.html"; then return 1; fi
-  curl -fsS --max-time 15 "$root/creer/modeles/joyeuses-fetes" > "$safe/noel.html"
+  page_check "$root" /creer/modeles/joyeuses-fetes noel.html
   grep -q 'Une lettre du Père Noël' "$safe/noel.html"
-  curl -fsS --max-time 15 "$root/creer/modeles/eternite" > "$safe/mariage.html"
+  page_check "$root" /creer/modeles/eternite mariage.html
   grep -q 'Camille' "$safe/mariage.html"
-  curl -fsS --max-time 15 "$root/cgv.html" > "$safe/terms.html"
+  page_check "$root" /cgv.html terms.html
   grep -q 'Création dans le studio' "$safe/terms.html"
   grep -q '2026-12-04' "$safe/terms.html"
-  curl -fsS --max-time 15 "$root/stories/demo/mariage.html" >/dev/null
-  curl -fsS --max-time 15 "$root/assets/mys-fetes-atelier.webp" >/dev/null
-  test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$root/espace/")" = 303
+  page_check "$root" /stories/demo/mariage.html demo-historique.html
+  page_check "$root" /assets/mys-fetes-atelier.webp atelier-test.webp
+  space=$(request "$root/espace/" -o /dev/null -w '%{http_code} %{redirect_url}')
+  printf 'CONTROLE %s /espace/ : %s\n' "$root" "$space"
+  [[ "$space" == '303 '*'/espace/connexion' ]]
 }
 smoke "$localRoot"
 echo 'RECETTE_PRODUCTION_SOUS_TRAVAUX_OK'
