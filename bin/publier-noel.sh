@@ -155,7 +155,12 @@ smoke(){
 smoke "$localRoot"
 echo 'RECETTE_PRODUCTION_SOUS_TRAVAUX_OK'
 caddyChanged=1
-cp -a /etc/caddy/Caddyfile.before-mys-20261204-073257 /etc/caddy/Caddyfile
+caddyCandidate=$(mktemp /etc/caddy/.Caddyfile.noel.XXXXXX)
+cp -a /etc/caddy/Caddyfile "$caddyCandidate"
+cat /etc/caddy/Caddyfile.before-mys-20261204-073257 > "$caddyCandidate"
+runuser -u caddy -- test -r "$caddyCandidate"
+caddy validate --config "$caddyCandidate" --adapter caddyfile >/dev/null 2>&1
+mv -f "$caddyCandidate" /etc/caddy/Caddyfile
 systemctl reload caddy
 smoke "$publicRoot"
 echo 'MAKE_YOUR_STORY_PUBLIC_990_OK'
