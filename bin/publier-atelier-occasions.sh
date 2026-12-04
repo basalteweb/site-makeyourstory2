@@ -20,7 +20,7 @@ http /healthz >/dev/null
 image="makeyourstory-atelier:${rev:0:8}"
 docker image inspect "$image" >/dev/null
 # Confirm that the tested image serves the same source revision as the checkout.
-for path in server/selfserve.mjs server/occasion-guide.mjs assets/mys-selfserve.js; do
+for path in server/selfserve.mjs server/occasion-guide.mjs server/occasion-designs.mjs server/occasion-art.mjs assets/mys-direction.css assets/mys-selfserve.js; do
   actual=$(docker run --rm "$image" sha256sum "$path" | cut -d' ' -f1)
   expected=$(gitp show "$rev:$path" | sha256sum | cut -d' ' -f1)
   test "$actual" = "$expected"
@@ -61,5 +61,5 @@ for slug in eternite joyeuses-fetes premiers-jours confettis billet-doux a-table
   model=$(http "/creer/modeles/$slug")
   grep -q 'Personnaliser gratuitement' <<<"$model"
 done
-for path in images/cat-naissance-bebe.webp images/cat-anniversaire.webp images/hero-couple.webp images/cat-autres-evenements.webp assets/mys-atelier.css assets/mys-occasions.css; do http "/$path" >/dev/null; done
+for path in images/hero-couple.webp assets/mys-atelier.css assets/mys-occasions.css assets/mys-direction.css assets/mys-confettis-nuit.webp assets/mys-anniversaire-danse.webp assets/mys-{naissance,amour,table,mariage}-decor.webp assets/mys-naissance-{portrait,detail}.webp; do http "/$path" >/dev/null; done
 echo ATELIER_SIX_OCCASIONS_EN_LIGNE

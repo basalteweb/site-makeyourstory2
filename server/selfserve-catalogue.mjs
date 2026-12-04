@@ -1,10 +1,10 @@
 import {occasionTemplates} from './occasion-designs.mjs';
 export const templates = Object.freeze({
   ...occasionTemplates,
-  eternite: { name:'Éternité', product:'mariage', amount:990, category:'mariage', css:'/assets/mys-eternite.css',
-    sample:{ title:'Camille & Julien', message:'Nous serions heureux de vous retrouver pour célébrer notre mariage, entourés de ceux qui comptent le plus pour nous.',
+  eternite: { name:'Éternité', product:'mariage', amount:990, category:'mariage', image:'/assets/mys-mariage-decor.webp',css:'/assets/mys-eternite.css?v=albums-illustrations-5',
+    sample:{ title:'Camille & Julien', message:'On s’était donné dix minutes pour un café. Nous voilà, neuf ans plus tard, à vous écrire pour notre mariage.', momentTitles:['Deux cafés serrés','Un ticket de caisse','La suite, avec vous'],
       signature:'Camille et Julien', date:'2027-06-26', location:'Domaine des Tilleuls', photoUrl:'/images/demo-mariage-01.webp', venuePhotoUrl:'/images/demo-mariage-02.webp',
-      story:'Tout a commencé par un café qui devait durer dix minutes. Il y a eu des voyages, des matins ordinaires devenus précieux, et un jour cette évidence : nous voulions écrire la suite ensemble.',
+      story:'Camille devait repartir travailler. Julien avait oublié son parapluie. Dehors, il a plu deux heures. On a repris un café, puis un autre. À la fin, le serveur a posé la cafetière entre nous.\nEn faisant les cartons de notre premier appartement, on a retrouvé le ticket de caisse. Six cafés serrés. On l’a encadré dans la cuisine. Si vous êtes déjà venus chez nous, vous l’avez sans doute pris pour une drôle de liste de courses.\nLe jour où nous dirons oui, on aimerait lever les yeux et vous voir. Et promis, cette fois, personne ne regardera l’heure.',
       program:'15 h 30 · La cérémonie — Un premier oui sous les tilleuls.\n17 h 00 · Le cocktail — Un verre dans le jardin, le temps de se retrouver.\n20 h 00 · Le dîner — À table, à la lumière des bougies.\n22 h 30 · La fête — On compte sur vous pour ouvrir la piste.',
       address:'Durtol, Puy-de-Dôme, France', details:'Prévoyez une petite veste pour la soirée dans le jardin. Un parking est prévu à l’entrée du domaine.' } },
   'joyeuses-fetes': { name:'Joyeuses fêtes', product:'anniversaire', amount:990, category:'voeux', css:'/assets/mys-fetes.css?v=20261204-album-noel',

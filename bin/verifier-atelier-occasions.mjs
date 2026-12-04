@@ -13,7 +13,100 @@ async function request(path,body,studio=false){
   return r;
 }
 assert.equal(process.env.APP_MODE,'test');assert.equal(process.env.CHECKOUT_ENABLED,'false');
+const testStories={
+  confettis:{
+    opening:'J’invite mes amis pour mes trente ans en boîte de nuit, au club Orion. Une boule à facettes tourne au-dessus de la piste. Je voudrais aussi glisser un souvenir de ma sœur dans cette invitation ; aidez-moi à le raconter.',
+    follow:'Ma sœur m’a appris à danser dans notre cuisine. Elle lançait toujours la chanson « Minuit sur Mars ». Je tiens à garder ce titre dans le texte. Écrivez maintenant l’invitation pour le 22 mai 2027, à 19 h au club Orion.',
+    firstDetail:/Orion/i,secondDetail:/Minuit sur Mars/i
+  },
+  'premiers-jours':{
+    opening:'Pour annoncer à la famille la naissance de Lison, racontez comment son frère lui a offert un petit bateau de papier. Je veux une lumière de lune sur cette carte.',
+    follow:'Nous gardons ce bateau pour Lison. Écrivez notre annonce avec son prénom et cette petite embarcation.',
+    firstDetail:/Lison/i,secondDetail:/bateau|papier|barque|embarcation|voilier/i
+  },
+  eternite:{
+    opening:'Nous sommes Noé et Lila. Pour notre faire-part, racontez que Noé a demandé Lila en mariage dans la roseraie de Belrive. Nous aimerions une ambiance de jardin à l’aube.',
+    follow:'Nous invitons nos proches le 18 septembre 2027. Nous voulons garder le nom de Belrive dans l’invitation. Écrivez-la maintenant.',
+    firstDetail:/Belrive/i,secondDetail:/Noé|Noe|Lila|rose|jardin/i
+  },
+  'a-table':{
+    opening:'Invitons les voisins au repas de notre cour des Tisserands. On sort une grande table avec des bougies. Le soir du 15 juin 2027, chacun apportera une assiette de sa couleur préférée. Écrivez les mots de l’invitation.',
+    follow:'Oui, gardez les assiettes de couleur et le nom de la cour des Tisserands. Rédigez le mot pour les voisins.',
+    firstDetail:/Tisserands/i,secondDetail:/assiette|vaisselle|couleur/i
+  }
+};
+let illustratedDrafts=0;
+function visibleText(html){
+  return html.replace(/<[^>]+>/g,' ').replaceAll('&#39;',"'").replaceAll('&amp;','&')
+    .replaceAll('&quot;','"').replace(/\s+/g,' ').trim();
+}
+function revisionFrom(editor){
+  const revision=editor.match(/name="revision" value="(\d+)"/)?.[1];
+  assert.ok(revision,'Révision absente de l’éditeur');
+  return revision;
+}
+async function storyRoundTrip(draft,editor,slug,scenario){
+  const history=[];
+  const state=new URLSearchParams({title:'Création de recette',revision:revisionFrom(editor)});
+  async function turn(step,message,extra={}){
+    const answer=await (await request(draft+'/conversation',JSON.stringify({step,message,history,...extra}),true)).json();
+    assert.equal(answer.mode,'openai','Le test exige un échange réel');
+    assert.equal(typeof answer.reply,'string');
+    assert.ok(answer.reply.trim());
+    history.push({role:'user',text:message},{role:'assistant',text:answer.reply});
+    for(const [key,value] of Object.entries(answer.patch||{}))state.set(key,value);
+    const saved=await (await request(draft+'/enregistrer',state,true)).json();
+    assert.ok(saved.revision>Number(state.get('revision')));
+    state.set('revision',String(saved.revision));
+    return answer;
+  }
+  const first=await turn('opening',scenario.opening);
+  if(slug==='confettis'){
+    assert.equal(first.next,'detail','L’auteur veut encore confier son souvenir');
+    console.log('ANNIVERSAIRE_RELANCE_FICTIVE',JSON.stringify(first.reply));
+  }
+  if(first.next!=='review'||(!state.get('message')&&!state.get('story'))){
+    await turn('detail',scenario.follow);
+  }
+  const eligible=['title','story','message'].filter(k=>state.get(k)&&state.get(k)!=='Création de recette');
+  assert.ok(eligible.includes('message')||eligible.includes('story'),slug+' : aucune rédaction');
+  await turn('finale','Composer la carte',{eligible});
+  const preview=await (await request(draft+'/apercu')).text();
+  const article=preview.match(/<article\b[^>]*data-birthday-book[^>]*>([\s\S]*?)<\/article>/)?.[0];
+  assert.ok(article,slug+' : album privé absent');
+  const copy=visibleText(article);
+  assert.match(copy,scenario.firstDetail,slug+' : le premier fait n’est pas repris');
+  assert.match(copy,scenario.secondDetail,slug+' : le détail personnel est absent');
+  assert.doesNotMatch(copy,/vous avez envie d.une fête|le client souhaite|le créateur souhaite/i);
+  let customDirection=false;
+  for(const [field,prefix] of [['artScene','art-scene-'],['artLight','art-light-']]){
+    const value=state.get(field);
+    if(value&&value!=='signature'){
+      assert.ok(article.includes(prefix+value),slug+' : choix artistique perdu au rendu');
+      customDirection=true;
+    }
+  }
+  if(customDirection&&state.get('artScene')&&state.get('artScene')!=='signature'&&state.get('artLight')&&state.get('artLight')!=='signature')illustratedDrafts++;
+  assert.match(preview,/Me proposer un nouveau texte/);
+  if(slug==='confettis'){
+    const opening=state.get('message')||state.get('story');
+    console.log('ANNIVERSAIRE_OUVERTURE_FICTIVE',JSON.stringify(opening));
+    assert.ok(article.includes('2027-05-22'));
+  }
+  console.log('DIALOGUE_ENREGISTRE_ET_RELU',slug);
+  return state.get('revision');
+}
 const home=await (await request('/')).text();
+const artSheet=await (await request('/assets/mys-direction.css')).text();
+const backgrounds=new Set([...artSheet.matchAll(/url\(['"]?(\/assets\/[\w.-]+\.webp)['"]?\)/g)].map(match=>match[1]));
+assert.ok(backgrounds.size>=6,'Les illustrations attendues ne sont pas déclarées dans la feuille de style');
+for(const asset of backgrounds){
+  const res=await request(asset);
+  assert.match(res.headers.get('content-type')||'',/^image\/webp/);
+  const bytes=Buffer.from(await res.arrayBuffer());
+  assert.equal(bytes.toString('ascii',0,4),'RIFF',asset);
+  assert.equal(bytes.toString('ascii',8,12),'WEBP',asset);
+}
 for(const slug of ['eternite','joyeuses-fetes','premiers-jours','confettis','billet-doux','a-table']){
   assert.ok(home.includes('/creer/modeles/'+slug));
   const html=await (await request('/creer/modeles/'+slug)).text();
@@ -23,10 +116,12 @@ for(const slug of ['eternite','joyeuses-fetes','premiers-jours','confettis','bil
   assert.match(draft,/^\/creer\/brouillons\/[\da-f-]+$/);
   const editor=await (await request(draft)).text();
   assert.ok(editor.includes('data-mys-guide-form'));
+  const story=testStories[slug];
+  const revision=story?await storyRoundTrip(draft,editor,slug,story):revisionFrom(editor);
   if(slug==='confettis'){
     assert.ok(html.includes('data-birthday-book'));
     await request('/assets/mys-confettis-nuit.webp');
-    const original=new URLSearchParams({title:'La fête de Zoé',message:'Vous avez envie d’une fête chaleureuse pour les quarante ans de Zoé.',story:'Zoé fête ses quarante ans à 18 h au jardin avec ses amis.',location:'Le jardin',date:'2027-05-22',revision:editor.match(/name="revision" value="(\d+)"/)[1]});
+    const original=new URLSearchParams({title:'La fête de Zoé',message:'Vous avez envie d’une fête chaleureuse pour les quarante ans de Zoé.',story:'Zoé fête ses quarante ans à 18 h au jardin avec ses amis.',location:'Le jardin',date:'2027-05-22',revision});
     const saved=await (await request(draft+'/enregistrer',original,true)).json();
     const proposal=await(await request(draft+'/reecrire',new URLSearchParams({revision:saved.revision}))).text();
     const params=new URLSearchParams();
@@ -51,6 +146,11 @@ for(const slug of ['eternite','joyeuses-fetes','premiers-jours','confettis','bil
     const response=await(await request(draft+'/conversation',JSON.stringify({step:'family',message:'Nous avons décoré le sapin avec nos enfants Hugo et Lou. Hugo a six ans et Lou a un an.',history:[]}),true)).json();
     assert.ok(response.patch.familyStory);
     assert.doesNotMatch(response.patch.familyStory,/premier Noël/i);
+    const save=new URLSearchParams({title:'Joyeuses fêtes',revision,...response.patch});
+    await request(draft+'/enregistrer',save,true);
+    const preview=await(await request(draft+'/apercu')).text();
+    assert.match(visibleText(preview),/Hugo|Lou|sapin/i);
+    assert.ok(preview.includes('class="mf-album"'));
     console.log('NOEL_RECIT_VERIFIE');
   }
   if(slug!=='billet-doux')continue;
@@ -77,4 +177,5 @@ for(const slug of ['eternite','joyeuses-fetes','premiers-jours','confettis','bil
   const preview=await (await request(draft+'/apercu')).text();
   assert.ok(preview.includes('mys-photo-caption'));assert.ok(preview.includes('oc-billet-doux'));
 }
+assert.ok(illustratedDrafts>0,'Aucun choix IA de tableau et de lumière simultanément sauvegardé et visible sur les quatre créations');
 console.log('SIX_MODELES_DIALOGUE_IMAGE_APERCU_VALIDES');

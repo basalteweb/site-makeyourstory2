@@ -1,3 +1,4 @@
+@import url("/assets/mys-occasions.css?v=albums-illustrations-5");
 .mys-eternite{--mys-ink:#343126;--mys-gold:#806640;--mys-paper:#fbf6ec;display:grid;place-items:center;min-width:0;margin:0;padding:clamp(.65rem,3vw,2.4rem);isolation:isolate;color:var(--mys-ink);background:radial-gradient(ellipse at 42% 0%,#fbf8ef,#dfd2b9 88%);font-family:Georgia,'Times New Roman',serif}
 .mys-eternite *{box-sizing:border-box}
 .mys-eternite__paper{position:relative;display:grid;width:min(100%,56rem);min-width:0;gap:clamp(1.1rem,3vw,2.4rem);overflow:hidden;padding:clamp(1.6rem,5vw,4.2rem) clamp(1.1rem,6vw,4.2rem);text-align:center;background:repeating-linear-gradient(31deg,#95784d06 0 1px,transparent 1px 5px),radial-gradient(ellipse at 50% 40%,#fffdf7,var(--mys-paper) 75%);box-shadow:0 18px 55px #4d3e2e28}

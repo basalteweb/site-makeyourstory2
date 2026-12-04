@@ -1,0 +1,24 @@
+/* Editorial art shared across the interactive albums. The story determines the
+   illustration and lighting independently of the card's original collection. */
+.oc-card[data-birthday-book].art-scene-lune {--art:url('/assets/mys-naissance-decor.webp')}
+.oc-card[data-birthday-book].art-scene-pivoine {--art:url('/assets/mys-amour-decor.webp')}
+.oc-card[data-birthday-book].art-scene-table {--art:url('/assets/mys-table-decor.webp')}
+.oc-card[data-birthday-book].art-scene-roses {--art:url('/assets/mys-mariage-decor.webp')}
+.oc-card[data-birthday-book].art-scene-danse {--art:url('/assets/mys-anniversaire-danse.webp')}
+.oc-card[data-birthday-book].art-scene-feux {--art:url('/assets/mys-confettis-nuit.webp')}
+
+.oc-card[data-birthday-book].art-light-intime {
+  --album-wash:rgba(48,22,10,.89); --album-fade:rgba(91,44,19,.20);
+  --album-glass:rgba(49,26,17,.86); --album-ground:#39261d; --album-reader:#fff5e3;
+  --gold:#ffe2ae; --album-link:#72482f;
+}
+.oc-card[data-birthday-book].art-light-eclat {
+  --album-wash:rgba(255,244,218,.95); --album-fade:rgba(250,229,182,.24);
+  --album-glass:rgba(250,238,211,.93); --album-ground:#f7ecd3; --album-reader:#2d261d;
+  --gold:#583c1d; --album-link:#634519;
+}
+.oc-card[data-birthday-book].art-light-velours {
+  --album-wash:rgba(24,14,39,.94); --album-fade:rgba(67,21,78,.28);
+  --album-glass:rgba(30,18,42,.90); --album-ground:#25192d; --album-reader:#fff3ff;
+  --gold:#f3d9fc; --album-link:#63426e;
+}

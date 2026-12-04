@@ -32,9 +32,52 @@ test('plutôt festif et je ne sais pas donnent un message sans autre question de
   const result=await storyTurn(storyTurnInput({step:'opening',message},{}),{env,fetchImpl});
   assert.ok(result.patch.message);
   assert.equal(result.next,'family');
-  assert.match(result.reply,/Votre message est prêt/);
+  assert.match(result.reply,/Qu’avez-vous envie de glisser/);
   assert.doesNotMatch(result.reply,/quel mot|quelle ambiance/i);
  }
+});
+
+test('une scène seulement répétée est retravaillée avant la prochaine question',async()=>{
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test'};
+ const source='On a posé notre vieille étoile dans la boîte à biscuits.';
+ const prose='Cette année, notre vieille étoile a trouvé un drôle d’écrin. Une boîte à biscuits, et tout Noël tient dedans.';
+ const question='Et cette boîte à biscuits, de qui vous vient-elle ?';
+ let calls=0;
+ const turn=await storyTurn(storyTurnInput({step:'family',message:source},{audience:'mes amis'}),{env,fetchImpl:async(_url,req)=>{
+   const body=JSON.parse(req.body);
+   if(calls)assert.match(body.instructions,/Reprends la rédaction/);
+   const result={patch:{familyStory:calls++?prose:source},reply:question,next:'family'};
+   return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify(result)}]}]})};
+ }});
+ assert.equal(calls,2);
+ assert.equal(turn.patch.familyStory,prose);
+ assert.equal(turn.reply,question);
+ assert.equal(turn.needsDetail,true);
+ const again=await storyTurn(storyTurnInput({step:'family',message:'Elle vient de ma tante.',history:[{role:'assistant',text:question,needsDetail:true}]},turn.patch),{env,fetchImpl:async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{familyStory:prose+' C’est ma tante qui nous a donné la boîte.'},reply:question,next:'family'})}]}]})})});
+ assert.equal(again.next,'decor');
+ assert.notEqual(again.reply,question);
+ assert.match(again.patch.familyStory,/tante/);
+});
+
+test('un souvenir confirmé nourrit une ouverture vide et des chapitres lisibles en paragraphes',async()=>{
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test'};
+ const scene='Ce Noël, nous irons chercher notre étoile dans la boîte à biscuits.';
+ const raw={step:'finale',message:'Composer la carte',eligible:['message','familyHeading','familyStory','decorHeading','ending']};
+ const story='Cette année, l’étoile nous attend dans sa boîte à biscuits.\n\n'+('Nous la gardons pour notre sapin. '.repeat(19));
+ const answer={patch:{message:'Nous vous envoyons une étoile de notre sapin.',familyHeading:'La boîte à biscuits',familyStory:story,ending:'De notre sapin au vôtre, joyeux Noël !'}};
+ const result=await storyTurn(storyTurnInput(raw,{familyStory:scene}),{env,fetchImpl:async(_url,req)=>{
+   const body=JSON.parse(req.body);
+   assert.ok(body.max_output_tokens>=1800);
+   assert.match(body.instructions,/deux courts paragraphes/);
+   assert.deepEqual(body.text.format.schema.properties.patch.required,['message','familyHeading','familyStory','ending']);
+   return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify(answer)}]}]})};
+ }});
+ assert.match(result.patch.message,/envoyons/);
+ assert.match(result.patch.familyStory,/\n\n/);
+ assert.ok(result.patch.familyStory.length<=600);
+ assert.match(result.patch.familyStory,/\.$/);
+ assert.match(result.patch.ending,/sapin/);
+ assert.equal(result.patch.decorStory,undefined);
 });
 test('une suggestion courte lance une seule relance concrète, sans appel ni texte générique',async()=>{
  const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test-model'};
@@ -69,6 +112,10 @@ test('choisir pour mes amis précise le destinataire, pas le contenu du message'
  assert.deepEqual(answer.patch,{audience:'mes amis'});
  assert.match(answer.reply,/Qu’aimeriez-vous leur souhaiter/);
  assert.doesNotMatch(answer.reply,/message est prêt/);
+ const personal=await storyTurn(storyTurnInput({step:'opening',message:'C’est pour ma grand-mère.'},{}),{env,fetchImpl:noCall});
+ assert.equal(personal.next,'family');
+ assert.deepEqual(personal.patch,{});
+ assert.match(personal.reply,/souvenir/);
  const skip=await storyTurn(storyTurnInput({step:'family',message:'Passer'},answer.patch),{env,fetchImpl:noCall});
  assert.match(skip.patch.message,/fêtes les amis/);
  assert.equal(skip.next,'decor');

@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {hasDraftRewriteText,proposeDraftRewrite} from '../server/occasion-rewrite.mjs';
+
+const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'fixture'};
+const withPatch=patch=>({env,fetchImpl:async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({reply:'',next:'review',ready:true,patch})}]}]})})});
+
+test('la réécriture de chaque occasion conserve les champs pratiques, les légendes et la direction',async()=>{
+  const state={title:'Notre table',message:'Nous vous invitons.',location:'Le jardin',date:'2027-06-22',photoCaption:'Le banc bleu',artScene:'roses'};
+  const rewritten='À notre table, on a gardé une place pour vous.';
+  const fixture={title:'Une place pour vous',message:rewritten,date:'2031-01-01',location:'Ailleurs',photoCaption:'Autre',artScene:'danse'};
+  for(const slug of ['eternite','a-table','premiers-jours','billet-doux']){
+    const patch=await proposeDraftRewrite(slug,state,withPatch(fixture));
+    assert.deepEqual(patch,{title:fixture.title,message:rewritten});
+    assert.equal(state.message,'Nous vous invitons.');
+  }
+  assert.equal(hasDraftRewriteText('joyeuses-fetes',{familyStory:'Le sapin.'}),true);
+  assert.equal(hasDraftRewriteText('eternite',{date:'2027-02-01'}),false);
+});
+
+test('le courrier de Noël et les chapitres absents restent hors proposition',async()=>{
+  const state={title:'Joyeuses fêtes',familyStory:'Nous avons fait le sapin.',elvesNote:'Une lettre privée.',signature:'La famille'};
+  const proposal={familyStory:'Ce sapin, nous l’avons fait ensemble.',elvesNote:'Une nouvelle lettre',decorStory:'La neige !',signature:'Autre'};
+  assert.deepEqual(await proposeDraftRewrite('joyeuses-fetes',state,withPatch(proposal)),{familyStory:proposal.familyStory});
+});
+
+test('les détails enfouis dans le récit restent présents même si la forme de la date ou de l’heure change',async()=>{
+  const state={message:'Rendez-vous chez Antoine, le 13 décembre 2027 à 17h30.'};
+  const intact='On vous attend chez Antoine le 13/12/2027 à 17 h 30.';
+  assert.deepEqual(await proposeDraftRewrite('a-table',state,withPatch({message:intact})),{message:intact});
+  for(const missing of [intact.replace(' chez Antoine',''),intact.replace(' à 17 h 30',''),intact.replace('13/12/2027','12/12/2027')]){
+    await assert.rejects(proposeDraftRewrite('a-table',state,withPatch({message:missing})),error=>error.status===503);
+  }
+});
+
+test('l’anniversaire conserve son ancienne réécriture et les renseignements retrouvés',async()=>{
+  const state={title:'Les 30 ans',message:'Vous avez envie d’une fête à 17h30 chez Antoine.'};
+  const proposal={message:'On se retrouve chez Antoine ?',program:'17 h 30'};
+  assert.deepEqual(await proposeDraftRewrite('confettis',state,withPatch(proposal)),proposal);
+});

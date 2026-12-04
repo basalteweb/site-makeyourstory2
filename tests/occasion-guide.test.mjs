@@ -15,12 +15,17 @@ test('les occasions se découvrent depuis l’accueil et échappent le contenu d
     assert.ok(home.includes('/creer/modeles/'+slug));
     const rendered=renderOccasion(slug,{...t.sample,title:'<script>'});
     assert.ok(rendered.includes('&lt;script&gt;'));
-    assert.ok(rendered.includes(t.sample.story));
+    let offset=0;
+    for(const paragraph of t.sample.story.split(/\n+/)){
+      const found=rendered.indexOf(paragraph,offset);
+      assert.ok(found>=offset,slug+' missing '+paragraph);
+      offset=found+paragraph.length;
+    }
   }
 });
 test('le dialogue peut proposer une photo puis composer uniquement le texte autorisé',async()=>{
   const result={reply:'Que voulez-vous ajouter ?',ready:true,photoQuestion:'Avez-vous une photo de ce banc ?',photoSlot:'photo',patch:{message:'Sur notre banc.',story:'On y retourne encore.'}};
-  const r=await occasionTurn('billet-doux',{step:'opening',message:'Notre rencontre sur ce banc.'},{},{photo:false},{env,fetchImpl:fake(result)});
+  const r=await occasionTurn('billet-doux',{step:'detail',message:'Notre rencontre sur ce banc.'},{},{photo:false},{env,fetchImpl:fake(result)});
   assert.equal(r.photoOffer.slot,'photo');assert.equal(r.next,'review');
   const final=await occasionTurn('billet-doux',{step:'finale',message:'Composer',eligible:['story']},r.patch,{photo:true},{env,fetchImpl:fake(result)});
   assert.deepEqual(final.patch,{story:'On y retourne encore.'});
@@ -73,4 +78,31 @@ test('réécrire une ancienne invitation conserve un horaire enfoui dans le para
   })(...args);
   const proposed=await proposeBirthdayRewrite(current,{env,fetchImpl});
   assert.equal(calls,2);assert.equal(proposed.program,'17 h 30');
+});
+test('une première scène appelle un texte adressé, une question incarnée et un décor issu du client',async()=>{
+  const text='Mon anniversaire en boîte de nuit avec mes amis.';
+  const invitation='Pour mon anniversaire, j’ai envie de vous retrouver au milieu de la piste. Je vous garde une danse.';
+  const result={sceneQuote:'en boîte de nuit',reply:'Quel morceau aimeriez-vous entendre avec vos amis ?',ready:true,
+    direction:{scene:'danse',light:'velours',inspiration:'en boîte de nuit'},patch:{message:invitation}};
+  const attempts=[{...result,reply:'Que voulez-vous ajouter ?',patch:{}},result];
+  const r=await occasionTurn('confettis',{step:'opening',message:text},{},{},{env,fetchImpl:(...args)=>fake(attempts.shift(),body=>{
+    assert.match(body.instructions,/petits paragraphes/);
+    assert.ok(body.text.format.schema.properties.direction);
+  })(...args)});
+  assert.equal(attempts.length,0);assert.equal(r.patch.message,invitation);
+  assert.equal(r.patch.artScene,'danse');assert.equal(r.next,'detail');assert.equal(r.reply,result.reply);assert.equal(r.photoOffer,undefined);
+});
+test('les premières scènes de toutes les collections gardent le dialogue ouvert',async()=>{
+  for(const [slug,scene,question] of [
+    ['eternite','au bord du lac','Qu’aimiez-vous faire ensemble au bord du lac ?'],
+    ['billet-doux','à la gare','Quel mot aimeriez-vous lui dire aujourd’hui à la gare ?'],
+    ['premiers-jours','sa petite main','Que vous rappelle sa petite main ?'],
+    ['a-table','chez Mamie','Quel plat vous rappelle les dimanches chez Mamie ?']
+  ]){
+    const fakeReply={reply:question,ready:true,sceneQuote:scene,patch:{story:'Je pense à vous.'}};
+    const r=await occasionTurn(slug,{step:'opening',message:scene},{},{},{env,fetchImpl:fake(fakeReply)});
+    assert.equal(r.next,'detail');assert.equal(r.reply,question);
+  }
+  const done=await occasionTurn('confettis',{step:'opening',message:'Je souhaite un joyeux anniversaire à ma sœur. Compose ma carte.'},{},{},{env,fetchImpl:fake({ready:false,patch:{message:'Joyeux anniversaire, ma sœur !'}})});
+  assert.equal(done.next,'review');
 });

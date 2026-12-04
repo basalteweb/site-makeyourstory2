@@ -1,3 +1,34 @@
 .atelier-collection:has(.atelier-tile){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:1.15rem}.atelier-tile{position:relative;display:grid;align-items:end;isolation:isolate;overflow:hidden;min-height:235px;border-radius:20px;text-decoration:none;background:#242124;color:#fff}.atelier-tile:before{content:"";position:absolute;inset:30% 0 0;background:linear-gradient(transparent,#17120ee8);z-index:-1}.atelier-tile img{position:absolute;width:100%;height:100%;object-fit:cover;inset:0;z-index:-2}.atelier-tile div{padding:1.35rem}.atelier-tile small,.atelier-tile strong{display:block;color:white}.atelier-tile small{font:600 .75rem system-ui;letter-spacing:.1em;text-transform:uppercase}.atelier-tile strong{font:normal 2.15rem/1.05 Georgia;margin-top:.35em}.mys-photo-caption{display:block;margin:.65rem auto;font:italic 1rem/1.5 Georgia;letter-spacing:normal;text-align:center;padding:0 .6rem;color:inherit}.mys-guide [hidden]{display:none!important}.mys-guide .mys-guide-actions{flex-wrap:wrap}
 .sv .atelier-home{display:grid;grid-template-columns:1fr .95fr;align-items:center;gap:clamp(2rem,6vw,7rem);padding-block:clamp(3rem,7vw,7rem);color:#32282e}.sv:has(.atelier-home){background:#fbf6ef;color:#342b30}.atelier-home h1{font:normal clamp(3rem,6.5vw,7rem)/.99 Georgia,serif;letter-spacing:-.06em;margin:.2em 0}.atelier-home h1 em{color:#8f4054;font-weight:normal}.atelier-home .atelier-lead{max-width:38ch;font-size:1.15rem;line-height:1.55}.atelier-home .sv-actions{margin-top:1.7rem}.atelier-home .sv-button--primary{background:#713247;color:white;border-color:#713247}.atelier-cover{position:relative;margin:0 6% 1rem 2%;padding:12px 12px 1.4rem;background:#fffdf6;box-shadow:0 16px 42px #43232725;transform:rotate(3deg);border:1px solid #e8dfd3}.atelier-cover img{width:100%;aspect-ratio:5/4;object-fit:cover;display:block}.atelier-cover figcaption{font:italic clamp(1.3rem,3vw,2.4rem) Georgia;text-align:center;margin:1rem 0 0}.sv .atelier-gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.3rem}.sv .atelier-gallery a{color:inherit;text-decoration:none}.atelier-gallery img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:.5rem}.atelier-gallery small{display:block;margin:.8rem 0 .25rem;font:600 .75rem system-ui;letter-spacing:.1em;text-transform:uppercase}.atelier-gallery strong{font:normal 1.8rem Georgia}.sv:has(.atelier-home) .sv-section-head h2{color:#372a32}.atelier-gallery a:focus-visible,.atelier-tile:focus-visible{outline:3px solid #bf6d90;outline-offset:4px}@media(max-width:740px){.sv .atelier-home{grid-template-columns:1fr;padding-block:2.5rem;gap:1.8rem}.atelier-cover{max-width:410px;margin:0 auto;width:85%}.sv .atelier-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.atelier-gallery strong{font-size:1.35rem}.atelier-gallery small{letter-spacing:.04em}.atelier-home .sv-actions{margin-top:1rem}}
 .sv .atelier-home h1,.sv .atelier-gallery a{color:#382a30}.sv:has(.atelier-home) .sv-brand,.sv:has(.atelier-home) .sv-footer{color:#fff7e7}.sv:has(.atelier-home) .sv-section-head h2 em{color:#8f4054}
+
+.mys-guide-thread [data-role="composition"] {
+  align-self:flex-start;
+  box-sizing:border-box;
+  width:fit-content;
+  max-width:min(100%,36rem);
+  margin:.8rem 0;
+  padding:.95rem 1.15rem 1.1rem;
+  border:1px solid #d6bd91;
+  border-left:3px solid #b98949;
+  border-radius:.35rem .85rem .85rem .35rem;
+  background:#fff6e6;
+  color:#34272b;
+  font:normal 1.12rem/1.48 Georgia,serif;
+  white-space:pre-line;
+  overflow-wrap:anywhere;
+}
+.mys-guide-thread [data-role="composition"]::before {
+  content:"Dans votre carte";
+  display:block;
+  margin-bottom:.55rem;
+  color:#76552f;
+  font:600 .72rem/1.4 system-ui,sans-serif;
+  letter-spacing:.06em;
+}
+.mys-guide-photo-offer {
+  margin-block:.85rem;
+  padding:.8rem 0;
+  border-block:1px solid #baa47c65;
+}
+.mys-guide-photo-offer p {flex-basis:100%;margin:0 0 .4rem}

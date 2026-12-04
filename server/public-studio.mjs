@@ -7,7 +7,7 @@ const links={models:'/faire-parts.html',prices:'/tarifs.html',guide:'/comment-ca
 const models=[
   ...Object.entries(occasions).map(([slug,t])=>({slug,event:t.category,tag:t.label,desc:t.sample.message,kind:t.category,image:t.image})),
   {slug:'joyeuses-fetes',event:'voeux',tag:'Carte de vœux · Hiver',desc:'Votre famille, votre sapin, vos mots. Faites défiler vos souvenirs sous les lumières de Noël, avec, si vous le souhaitez, une lettre du pôle Nord.',kind:'winter',image:'/assets/mys-fetes-decor.webp?v=20261204-hiver'},
-  {slug:'eternite',event:'mariage',tag:'Faire-part · Mariage',desc:'Une invitation à dérouler. Vos prénoms, vos photos, le programme et le lieu de votre journée prennent vie en plusieurs chapitres.',kind:'wedding',image:'/images/demo-mariage-hero.webp'}
+  {slug:'eternite',event:'mariage',tag:'Faire-part · Mariage',desc:'Vos invités découvrent votre histoire à deux, puis le lieu et les rendez-vous de la journée.',kind:'wedding',image:'/assets/mys-mariage-decor.webp'}
 ];
 const data={
   'index.html':{title:'Des moments qui méritent mieux qu’un message',description:'Créez une invitation, un faire-part ou une déclaration avec vos mots et vos photos. Voyez votre création avant de payer et partagez-la par lien ou QR code.'},

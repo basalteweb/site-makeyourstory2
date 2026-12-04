@@ -1,3 +1,4 @@
+import {renderOccasionBook} from './occasion-designs.mjs';
 import { escapeHtml as escape } from './ui.mjs';
 
 const flower = `<svg viewBox="0 0 170 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path d="M75 217C80 179 87 132 94 105C102 79 105 53 99 30M80 185c-11-33-29-52-54-68m57 49c14-26 30-42 61-54M89 140c-17-23-31-39-56-50m58 40c13-34 25-42 46-54M96 102c-12-23-21-35-42-49M102 80c6-18 17-28 31-37"/><path d="M28 117C18 116 11 109 10 101c16 4 22 9 18 16Zm9 10c6-6 7-14 3-21-9 10-10 17-3 21Zm14 14c-11 0-23-5-26-12 15-1 24 5 26 12Zm93-29c8-8 17-12 24-9-6 10-14 14-24 9Zm-19 10c-1-9 3-17 10-21 2 10-1 17-10 21Zm-8 7c7 1 11 7 11 13-9 0-14-4-11-13ZM33 90C23 86 18 78 19 70c12 5 17 12 14 20Zm18 11c0-7 3-14 8-18 5 8 3 14-8 18Zm86-25c3-10 10-16 20-16-5 12-10 19-20 16Zm-15 12c-4-7-1-15 5-20 4 9 3 16-5 20ZM54 53C44 48 41 41 41 35c10 2 18 11 13 18Zm9 8c0-10 4-16 10-17 3 10-1 15-10 17Zm70-18c1-8 9-16 16-18-1 10-6 19-16 18Zm-16 13c-5-4-4-10 0-16 5 8 5 14 0 16Z"/><path d="M99 31c-5 2-10 2-13-2-2-4 0-8 5-9-6 0-9-5-6-10 2-5 8-3 12 1-3-7 2-11 7-10 5 2 6 6 3 12 6-4 12-3 14 2 1 5-4 8-10 7 4 2 5 7 2 10-3 4-9 3-14-1Z"/><circle cx="102" cy="21" r="3"/></g></svg>`;
@@ -20,7 +21,9 @@ const stage = (kicker,title,inner,className='',id='') => `<section class="mys-et
   <p class="mys-eternite__chapter-kicker">${kicker}</p><h2>${title}</h2>${inner}
 </section>`;
 
-export function renderEternite({title='',message='',date='',location='',signature='',photoUrl=null,story='',program='',address='',details='',venuePhotoUrl=null}={}) {
+export function renderEternite(contents={}) {
+  if(contents.birthdayBook!==false)return renderOccasionBook('eternite',contents);
+  const {title='',message='',date='',location='',signature='',photoUrl=null,story='',program='',address='',details='',venuePhotoUrl=null}=contents;
   const heading=clean(title)||'Camille & Julien';
   const dateLabel=readableDate(date);
   const initials=heading.split(/\s*(?:&|\bet\b)\s*/iu).map(part=>part.trim().match(/\p{L}/u)?.[0]).filter(Boolean).slice(0,2).join(' · ');

@@ -1,5 +1,6 @@
 import {assert} from './common.mjs';
 import {storyMode} from './story-dialogue.mjs';
+import {occasionArtFields,occasionDirectionSchema,occasionDirectionInstructions,occasionDirectionPatch} from './occasion-art.mjs';
 import {occasions} from './occasion-designs.mjs';
 
 const limits={title:76,message:650,story:1600,signature:72,date:10,location:110,address:220,program:1400,details:1200};
@@ -22,7 +23,9 @@ const editorialInstructions = `Tu es la plume et la directrice artistique de Mak
 CONVERSATION. Dans reply uniquement, adresse-toi au créateur avec vouvoiement. Une question concrète à la fois, inspirée de ses mots. Ne réclame pas une information déjà donnée. Un simple destinataire ne suffit pas pour terminer. Dès que la personne te confie une scène et ce qu'elle aimerait dire, écris déjà dans patch une première proposition avec ses mots. Tu peux encore lui poser une question pour la suite. Si la personne délègue ou souhaite finir, avance avec ce qu'elle a dit. Une seule question logistique groupée est possible pour compléter une invitation.
 CARTE ENVOYÉE. Chaque mot de patch est visible par les destinataires. Écris comme l'expéditeur qui s'adresse aux lecteurs. Ta voix de conseillère reste dans reply. Ne raconte pas au créateur ses propres intentions (« Vous avez envie de… », « Vous souhaitez organiser… », « Vous imaginez… »). Ne décris jamais le brief, la carte ou la consigne de style. Traduis « élégant, simple, joyeux » en rythme et en choix de mots. N'empile ni adjectifs ni promesses de souvenirs inoubliables.
 Pour une invitation, invite vraiment. Identifie qui fête, qui invite et qui lit ; si l'expéditeur n'est pas la personne fêtée, évite de lui attribuer le « je ». Pour des vœux d'anniversaire, écris directement à la personne fêtée. Pour une déclaration, garde l'intimité et le tutoiement si le contexte le permet. Pour une naissance ou un mariage, pars d'un geste ou d'une phrase confiée. Respecte les prénoms, leur majuscule, la temporalité et toute phrase que le client veut conserver. Ne fabrique ni scène, relation, menu, programme, signature ni souvenir.
-COMPOSITION MOBILE. title est court. message est l'ouverture que le destinataire doit lire en premier, une à deux phrases brèves. story est facultatif. Écris au plus trois phrases, en petits paragraphes, seulement si elles apportent un détail personnel absent du titre et de l'ouverture. Si tu as épuisé la matière, laisse story null, ou vide explicitement un ancien paragraphe redondant lors d'une réécriture demandée. Dans les deux textes évite tout résumé des informations pratiques affichées ailleurs.
+PREMIER ÉCHANGE. Si l'auteur dit simplement à qui il écrit, demande ce qu'il souhaite partager. S'il confie déjà une scène (un endroit, une action, des personnes, un moment à venir ou vécu), même sans préciser « ce que je veux faire passer », écris directement dans message ou story deux ou trois phrases qui donnent immédiatement envie de lire la suite. Fais sentir le lien avec les destinataires. Pour « mon anniversaire », le « je » parle aux amis ; quand ce sont des vœux pour un anniversaire, écris à la personne sans organiser une fête. Une scène prévue reste une invitation ou un souhait, jamais une anecdote inventée. Ne cite aucun détail qui n'a pas été confié comme s'il était arrivé. Tu peux faire une image, jouer sur le rythme, formuler un souhait. Évite les accroches de vente, les slogans et les adjectifs qui sonnent creux.
+Relance sur UN prolongement personnel du détail reçu, une seule question dans reply. Pour une soirée dansante, par exemple, cherche le morceau qui les réunirait ; pour un jardin, le coin qui leur est cher ; pour une naissance, ce que les parents ont envie de lui dire. Choisis librement suivant la réponse, sans imposer ces exemples. Si le client vient de commencer et ne demande pas de finir, mets ready à false. N'essaie pas de boucler la carte après sa première phrase. Développe avec deux ou trois échanges quand il y prend plaisir. Ne force pas de prolongation une fois terminé ou si le client veut une carte très courte. Pour des vœux ou une déclaration, ne demande pas de coordonnées de fête.
+COMPOSITION. Dans la carte : une ouverture qui s'adresse aux lecteurs (message), un chapitre développé (story), puis une chute qui revient vers la personne destinataire. Quand plusieurs détails existent, tisse-les dans une scène et un mouvement, plutôt que de les énumérer : écris deux à quatre petits paragraphes séparés par des lignes vides, qui seront lus comme des pages distinctes. Dans le dernier, adresse une pensée précise aux lecteurs. Garde des phrases de longueurs variées qui se lisent à voix haute. Le titre reste court. Ne duplique ni dates ni adresse en prose. À la finale, si un tel chapitre est autorisé et que le brouillon ou les réponses contiennent déjà la matière, livre-le vraiment, avec son ouverture et sa chute. Avec peu de matière ou une demande de brièveté, reste juste et n'allonge pas par remplissage.
 Exemple de voix uniquement, jamais de faits à reprendre sans source : si des amis invitent aux 30 ans de Marie, chez Antoine, un titre possible est « Les 30 ans de Marie », une ouverture possible « On se retrouve pour fêter Marie ? On compte sur vous pour souffler les trente bougies avec elle. » Un détail réellement confié peut devenir un bref second paragraphe. Un « dîner chic » n'autorise pas à inventer le menu.
 RENDEZ-VOUS. Date dans date (AAAA-MM-JJ) seulement si le jour, le mois ET l'année sont certains d'après les mots du client. Ne déduis pas l'année du jour actuel. Si elle manque, laisse date null et, si nécessaire, demande-la dans reply. Si un jour/mois sans année a été donné, garde-le sous sa forme d'origine dans program tant que date est vide. Place une heure seule ou le déroulé dans program, le lieu dans location, une adresse dans address et les consignes utiles dans details. Une information pratique doit apparaître une seule fois. La prose peut évoquer un lieu s'il fait réellement partie d'une anecdote.
 PHOTOS. Utilise seulement les faits confiés et les légendes disponibles. Un portrait ne prouve pas l'identité de son sujet. Propose dans photoQuestion une image précise si elle enrichit un moment raconté et l'emplacement choisi dans photoSlot est libre. reply porte la question suivante.
@@ -57,13 +60,16 @@ function editorialProblems(result,current,fields,spoken,slug){
     if(!fields.includes(key)||typeof patch[key]!=='string')continue;
     const prose=normalize(patch[key]);
     if(authorBrief.test(prose))problems.push(key+' résume le brief au créateur. Écris directement pour les destinataires.');
-    if(slug!=='eternite'&&key==='story'&&patch[key].length>490)problems.push('story est trop dense. Garde deux ou trois phrases courtes.');
+    if(key==='story'&&patch[key].length>490&&!/\n\s*\n/.test(patch[key]))problems.push('Sépare le récit en paragraphes respirables.');
     if(practice.program && /\b\d{1,2}\s*(?:h\s*\d{0,2}|:\d{2})\b/.test(prose) && /\b\d{1,2}\s*(?:h\s*\d{0,2}|:\d{2})\b/i.test(practice.program))problems.push('Réserve les horaires au programme.');
     if(practice.date && sourcedDate(practice.date,prose))problems.push('La date figure déjà dans son champ. Retire sa répétition dans '+key+'.');
   }
   if(fields.includes('date')&&patch.date&&patch.date!==current.date&&!sourcedDate(patch.date,spoken))problems.push('Année ou date non confirmée. Laisse date null et pose une question si cette précision est utile.');
   return problems;
 }
+
+const wantsToFinish=s=>/\b(?:c.est tout|j.ai (?:tout dit|fini)|sans (?:autre |plus de )?question|pas d.autre (?:detail|question)|(?:je veux |je souhaite |on peut )?(?:terminer|finaliser) maintenant|(?:compose[zr]?|termine[zr]?|finalise[zr]?) (?:ma |la |mon |cette |maintenant)|a vous de jouer)\b/.test(normalize(s));
+const genericQuestion=q=>typeof q!=='string'||(q.match(/\?/g)||[]).length!==1||!q.trim().endsWith('?')||/(?:que (?:souhaitez|voulez)-vous (?:ajouter|dire)|quel (?:autre |petit )?detail (?:souhaitez|aimeriez)-vous (?:ajouter|donner|partager|garder)|(?:autre chose|un detail) a ajouter)/.test(normalize(q));
 
 const nullable={type:['string','null']};
 export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchImpl=fetch}={}){
@@ -83,15 +89,22 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
     const next=step==='opening'?'detail':'review';
     return {mode,patch,next,reply:next==='detail'?'Quel détail aimeriez-vous que le destinataire retienne ?':'Votre aperçu est disponible.'};
   }
-  const input={occasion:slug,step,current,history,message,photos,legendes:[state.photoCaption,state.venueCaption].filter(Boolean)};
-  const schema={reply:{type:'string'},ready:{type:'boolean'},photoQuestion:nullable,photoSlot:{type:'string',enum:['photo','venue_photo']},patch:{type:'object',additionalProperties:false,required:fields,properties:Object.fromEntries(fields.map(k=>[k,nullable]))}};
+  const finish=wantsToFinish(message);
+  const beginning=(step==='opening'&&!current.message&&!current.story&&!finish);
+  const input={occasion:slug,step,current:{...current,...occasionArtFields(slug,state)},history,message,photos,legendes:[state.photoCaption,state.venueCaption].filter(Boolean)};
+  const schema={direction:occasionDirectionSchema,sceneQuote:nullable,reply:{type:'string'},ready:{type:'boolean'},photoQuestion:nullable,photoSlot:{type:'string',enum:['photo','venue_photo']},patch:{type:'object',additionalProperties:false,required:fields,properties:Object.fromEntries(fields.map(k=>[k,nullable]))}};
   const spoken=normalize([...history.filter(x=>x.role==='user').map(x=>x.text),message].join(' '));
   const options={env,fetchImpl};
-  let result=await generate(JSON.stringify(input),editorialInstructions,schema,options,'occasion_dialogue');
+  const instructions=editorialInstructions+'\nDans sceneQuote, cite le bref détail personnel exact apporté par le dernier message, ou null si le client indique seulement un destinataire, une occasion ou une date.\n'+occasionDirectionInstructions;
+  let result=await generate(JSON.stringify(input),instructions,schema,options,'occasion_dialogue');
   const problems=editorialProblems(result,current,fields,spoken,slug);
+  if(beginning){
+    if(genericQuestion(result.reply))problems.push('Demande exactement un détail singulier lié aux derniers mots, avec une seule question.');
+    if(result.sceneQuote&&!(result.patch?.message||result.patch?.story))problems.push('Une scène est déjà donnée. Rédige une ouverture adressée directement aux lecteurs.');
+  }
   if(problems.length){
     const revision={...input,propositionARevoir:result,pointsAReprendre:problems};
-    result=await generate(JSON.stringify(revision),editorialInstructions,schema,options,'occasion_dialogue');
+    result=await generate(JSON.stringify(revision),instructions,schema,options,'occasion_dialogue');
   }
   const patch={};
   for(const key of fields){
@@ -102,11 +115,19 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
     if(['story','message'].includes(key)&&authorBrief.test(normalize(value)))continue;
     patch[key]=value;
   }
-  const ready=final||result.ready&&(patch.message||current.message||patch.story||current.story);
+  const source=final?[...history.filter(x=>x.role==='user').map(x=>x.text),current.message,current.story].join('\n'):message;
+  Object.assign(patch,occasionDirectionPatch(slug,result.direction,source));
+  const hasCopy=Boolean(patch.message||current.message||patch.story||current.story);
+  const ready=final||hasCopy&&(finish||(!beginning&&result.ready));
+  const anchor=clean(result.sceneQuote,65);
+  const grounded=anchor&&normalize(message).includes(normalize(anchor));
+  const nextQuestion=beginning&&genericQuestion(result.reply)
+    ? grounded?`Quand vous dites « ${anchor} », quel détail reconnaîtraient vos proches ?`:initialQuestion(slug)
+    : clean(result.reply,300)||'Quel petit détail souhaitez-vous garder ?';
   const slot=result.photoSlot;
   const question=clean(result.photoQuestion,200);
-  const offer=!final&&question&&['photo','venue_photo'].includes(slot)&&!(slot==='photo'?photos.photo:photos.secondPhoto);
-  return {mode,patch,next:ready?'review':'detail',reply:clean(result.reply,300)||'Quel petit détail souhaitez-vous garder ?',...(offer?{photoOffer:{slot,question}}:{})};
+  const offer=!final&&!beginning&&!finish&&question&&['photo','venue_photo'].includes(slot)&&!(slot==='photo'?photos.photo:photos.secondPhoto);
+  return {mode,patch,next:ready?'review':'detail',reply:nextQuestion,...(offer?{photoOffer:{slot,question}}:{})};
 }
 
 /** Prepare a proposal from the saved copy without altering the draft. */

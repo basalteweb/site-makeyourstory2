@@ -311,40 +311,80 @@ if(storyGuide&&form){
   const choices=storyGuide.querySelector('[data-mys-guide-choices]');
   const history=[];
   const guidedWrites=new Map();
-  let busy=false,closed=false;
-  if(storyGuide.dataset.resumed==='true'||['familyStory','decorStory'].some(name=>form.elements.namedItem(name)?.value.trim()))finish.hidden=false;
-  const message=(role,text)=>{
+  const offeredPhotos=new Set();
+  const savedLines=[];
+  const storageKey='mys:guide:v2:'+storyGuide.dataset.turnEndpoint;
+  const noel=storyGuide.dataset.occasion==='joyeuses-fetes';
+  const narrativeKeys=['title','message','story','familyHeading','familyStory','decorHeading','decorStory','elvesNote','santaNote','ending'];
+  let busy=false,closed=false,needsDetail=false,pendingTurn=null;
+  const fieldValue=key=>form.elements.namedItem(key)?.value.trim()||'';
+  const hasText=()=>narrativeKeys.some(key=>key!=='title'&&fieldValue(key));
+  const selectStep=key=>{if(Array.from(step.options).some(option=>option.value===key))step.value=key;};
+  function remember(){
+    // Only this browser tab can resume its private dialogue. The card itself is saved on the server.
+    try{sessionStorage.setItem(storageKey,JSON.stringify({
+      revision:form.elements.revision.value, step:step.value, needsDetail,
+      lines:savedLines.slice(-36),history:history.slice(-6),writes:[...guidedWrites],offers:[...offeredPhotos]
+    }));}catch{/* The card remains usable with browser storage disabled. */}
+  }
+  function message(role,text){
+    if(!text)return;
     const line=document.createElement('p');
     line.dataset.role=role;line.textContent=text;
     thread.append(line);thread.scrollTop=thread.scrollHeight;
-  };
-  const offeredPhotos=new Set();
+    savedLines.push([role,text]);
+  }
+  function restore(){
+    let stored;
+    try{stored=JSON.parse(sessionStorage.getItem(storageKey));}catch{}
+    if(!storyGuide.dataset.resumed||storyGuide.dataset.resumed!=='true')return;
+    if(stored&&Array.isArray(stored.writes)){
+      for(const [key,value] of stored.writes)if(fieldValue(key)===value)guidedWrites.set(key,value);
+    }
+    if(stored?.revision===form.elements.revision.value&&stored.lines?.length){
+      thread.replaceChildren();
+      for(const [role,text] of stored.lines)message(role,text);
+      history.push(...stored.history);
+      selectStep(stored.step);
+      needsDetail=stored.needsDetail===true;
+      for(const slot of stored.offers)offeredPhotos.add(slot);
+    }else{
+      // A reopened link, another tab, or a more recent manual edit uses the actual saved copy.
+      const line=thread.querySelector('[data-role=assistant]')?.textContent;
+      thread.replaceChildren();
+      const saved=narrativeKeys.filter(key=>key!=='title').map(fieldValue).filter(Boolean);
+      message('composition',[...new Set(saved)].join('\n\n'));
+      message('assistant',line||'Que souhaitez-vous ajouter à votre carte ?');
+      selectStep(noel?'review':'detail');
+    }
+    finish.hidden=!hasText();
+  }
+  restore();
+  if(!savedLines.length){
+    const opening=thread.querySelector('[data-role=assistant]')?.textContent;
+    if(opening)savedLines.push(['assistant',opening]);
+  }
   const photoActions=document.createElement('div');
-  photoActions.className='mys-guide-actions';
+  photoActions.className='mys-guide-actions mys-guide-photo-offer';
   photoActions.hidden=true;
-  storyForm.before(photoActions);
+  storyForm.after(photoActions);
   let pendingPhoto=null;
-  function resumeDialogue(){
-    const reply=pendingPhoto?.reply;
+  function dismissPhoto(){
     pendingPhoto=null;
     photoActions.replaceChildren();
     photoActions.hidden=true;
-    guideStatus.textContent='';
-    if(!closed){
-      storyForm.hidden=false;
-      if(reply)message('assistant',reply);
-      if(step.value==='review')complete();else showChoices();
-    }
   }
-  function offerPhoto(offer,reply){
-    if(!offer||!['photo','venue_photo'].includes(offer.slot)||offeredPhotos.has(offer.slot))return false;
+  function offerPhoto(offer){
+    if(!offer||pendingPhoto||!['photo','venue_photo'].includes(offer.slot)||offeredPhotos.has(offer.slot))return;
     const input=form.elements.namedItem(offer.slot);
-    if(!input||input.files.length||storyGuide.querySelector(`[data-mys-guide-photo-status="${offer.slot}"]`)?.textContent.trim())return false;
+    if(!input||input.files.length||storyGuide.querySelector(`[data-mys-guide-photo-status="${offer.slot}"]`)?.textContent.trim())return;
+    if(!offer.question?.trim())return;
     offeredPhotos.add(offer.slot);
-    pendingPhoto={slot:offer.slot,reply,failed:false};
-    message('assistant',offer.question);
-    storyForm.hidden=true;
+    pendingPhoto={slot:offer.slot,failed:false};
     photoActions.hidden=false;
+    const hint=document.createElement('p');
+    hint.textContent=offer.question;
+    photoActions.append(hint);
     for(const original of photoTools.querySelectorAll(`[data-mys-guide-photo="${offer.slot}"]`)){
       const button=document.createElement('button');
       button.type='button';button.className=original.className;button.textContent=original.textContent;
@@ -352,14 +392,14 @@ if(storyGuide&&form){
       photoActions.append(button);
     }
     const skip=document.createElement('button');
-    skip.type='button';skip.className='button button--ghost';skip.textContent='Continuer sans cette photo';
+    skip.type='button';skip.className='button button--ghost';skip.textContent='Plus tard';
     skip.addEventListener('click',()=>{
       if(input.files.length){
         if(!pendingPhoto.failed){guideStatus.textContent='Enregistrement de la photo en cours.';return;}
         input.value='';
         input.dispatchEvent(new Event('change',{bubbles:true}));
       }
-      resumeDialogue();
+      dismissPhoto();
     });
     photoActions.append(skip);
     return true;
@@ -373,13 +413,14 @@ if(storyGuide&&form){
   form.addEventListener('mys-photo-saved',event=>{
     const second=event.detail==='venue_photo';
     message('assistant',second?'J’ai bien reçu la photo du deuxième chapitre. Elle est enregistrée dans votre carte.':'J’ai bien reçu votre photo. Elle est enregistrée dans votre carte.');
+    remember();
     const analysis=storyGuide.querySelector(`[data-mys-analyse="${event.detail}"]`);
     if(analysis)analysis.hidden=false;
     if(pendingPhoto?.slot!==event.detail)return;
-    if(!analysis){resumeDialogue();return;}
+    if(!analysis){dismissPhoto();return;}
     photoActions.replaceChildren();
     photoActions.append(document.createTextNode('Envoyer une copie réduite à OpenAI pour choisir sa place et écrire sa légende ? '));
-    for(const [label,action] of [['Confier la photo à l’IA',()=>analysis.click()],['Garder ma photo telle quelle',resumeDialogue]]){
+    for(const [label,action] of [['Confier la photo à l’IA',()=>analysis.click()],['Garder ma photo telle quelle',dismissPhoto]]){
       const button=document.createElement('button');button.type='button';button.className='button button--ghost';button.textContent=label;
       button.addEventListener('click',action);photoActions.append(button);
     }
@@ -406,7 +447,8 @@ if(storyGuide&&form){
         if(!(await flushDraftChanges()))throw new Error();
         message('assistant','Pour cette photo, j’ai écrit « '+art.caption+' ». Vous pourrez retoucher la légende.');
         guideStatus.textContent='';
-        if(pendingPhoto?.slot===slot)resumeDialogue();
+        remember();
+        if(pendingPhoto?.slot===slot)dismissPhoto();
       }catch{guideStatus.textContent='La direction artistique de cette photo n’a pas pu être confirmée. Vous pouvez réessayer ou conserver la photo telle quelle.';}
       finally{busy=false;button.disabled=false;}
     });
@@ -430,7 +472,7 @@ if(storyGuide&&form){
   const complete=()=>{
     if(closed)return;
     closed=true;
-    if(pendingPhoto)resumeDialogue();
+    if(pendingPhoto)dismissPhoto();
     finish.hidden=true;
     storyForm.hidden=true;
     reveal.hidden=false;
@@ -446,14 +488,21 @@ if(storyGuide&&form){
     composeLink.setAttribute('aria-busy','true');
     try{
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
-      const eligible=[...guidedWrites.entries()].filter(([key,value])=>form.elements.namedItem(key)?.value===value)
-        .map(([key])=>key).filter(key=>['title','message','story','familyHeading','familyStory','decorHeading','decorStory'].includes(key));
-      const title=form.elements.namedItem('title');
-      if(title?.value==='Joyeuses fêtes'&&eligible.some(k=>k==='familyStory'||k==='decorStory')&&!eligible.includes('title'))eligible.push('title');
-      const ending=form.elements.namedItem('ending');
-      if(ending&&!ending.value&&eligible.some(k=>k==='familyStory'||k==='decorStory'))eligible.push('ending');
-      if(guidedWrites.size||['message','familyStory','decorStory','elvesNote','santaNote'].some(k=>form.elements.namedItem(k)?.value.trim())){
-        const artFields=['artWorld','artLayout','artPace','artOrder'];
+      const eligible=[...guidedWrites.entries()].filter(([key,value])=>fieldValue(key)===value)
+        .map(([key])=>key).filter(key=>narrativeKeys.includes(key));
+      const allowEmpty=key=>{
+        if(form.elements.namedItem(key)&&!fieldValue(key)&&!eligible.includes(key))eligible.push(key);
+      };
+      if(noel&&(fieldValue('familyStory')||fieldValue('decorStory'))){
+        if(fieldValue('title')==='Joyeuses fêtes'&&!eligible.includes('title'))eligible.push('title');
+        for(const key of ['message','ending'])allowEmpty(key);
+        if(fieldValue('familyStory'))allowEmpty('familyHeading');
+        if(fieldValue('decorStory'))allowEmpty('decorHeading');
+      }else if(!noel&&hasText()){
+        allowEmpty('message');allowEmpty('story');
+      }
+      if(hasText()){
+        const artFields=['artWorld','artLayout','artPace','artOrder','artScene','artLight'];
         const before=new Map([...eligible,...artFields].map(key=>[key,form.elements.namedItem(key)?.value]));
         try{
           const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},
@@ -468,6 +517,7 @@ if(storyGuide&&form){
         }catch{/* Still present the saved card if the writing pass is unavailable. */}
       }
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
+      remember();
       window.location.assign(composeLink.href);
     }catch{
       guideStatus.textContent='Le brouillon n’a pas pu être enregistré. Réessayez sans quitter la page.';
@@ -499,7 +549,7 @@ if(storyGuide&&form){
       choices.append(option);
     }
   }
-  showChoices();
+  showChoices(needsDetail);
   async function sendTurn(text,{skip=false,label=''}={}){
     if(busy||closed||!text.trim())return;
     if(skip&&promptBox.value.trim()){guideStatus.textContent='Vos mots sont encore dans le champ. Envoyez-les ou effacez-les avant de passer.';promptBox.focus();return;}
@@ -518,36 +568,54 @@ if(storyGuide&&form){
     thread.append(loading);thread.scrollTop=thread.scrollHeight;
     try{
       if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
-      const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify({step:selected,message:text,history:history.slice(-6)})});
-      if(!answer.ok){
-        const reason={429:'Le guide a atteint sa limite de demandes. Réessayez plus tard.',409:'Le brouillon est verrouillé ou a changé. Vérifiez son état avant de réessayer.',404:'Le guide ou ce brouillon est indisponible.',503:'Le service de rédaction est momentanément indisponible.'};
-        throw new Error(reason[answer.status]||'Le serveur ne peut pas répondre pour le moment.');
-      }
-      const data=await answer.json();
-      if(!data||typeof data.reply!=='string')throw new Error('Réponse invalide');
-      loading.remove();
-      message('user',label||(skip?'Je passe cette étape.':text));
-      let changed=0, protectedEdits=0;
-      for(const [key,value] of Object.entries(data.patch||{})){
-        const control=form.elements.namedItem(key);
-        if(!control||(!['text','textarea','date'].includes(control.type)&&!(key==='audience'&&control.type==='hidden'))||typeof value!=='string')continue;
-        if(control.value!==before.get(key)){protectedEdits++;continue;}
-        if(control.value!==value){
+      let data;
+      if(pendingTurn?.text===text&&pendingTurn.selected===selected){
+        data=pendingTurn.data;
+      }else{
+        const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify({step:selected,message:text,history:history.slice(-6)})});
+        if(!answer.ok){
+          const reason={429:'Le guide a atteint sa limite de demandes. Réessayez plus tard.',409:'Le brouillon a changé. Rechargez la page pour le reprendre.',404:'Le guide ou ce brouillon est indisponible.',503:'Le service de rédaction est momentanément indisponible.'};
+          throw new Error(reason[answer.status]||'Le serveur ne peut pas répondre pour le moment.');
+        }
+        data=await answer.json();
+        if(!data||typeof data.reply!=='string')throw new Error('Réponse invalide');
+        let protectedEdits=0;
+        const written=[];
+        for(const [key,value] of Object.entries(data.patch||{})){
+          const control=form.elements.namedItem(key);
+          if(!control||(!['text','textarea','date'].includes(control.type)&&!(key==='audience'&&control.type==='hidden'))||typeof value!=='string')continue;
+          if(control.value!==before.get(key)){protectedEdits++;continue;}
+          if(control.value===value)continue;
           control.value=value;
           control.dispatchEvent(new Event('input',{bubbles:true}));
-          if(key!=='audience'){changed++;guidedWrites.set(key,value);}
+          if(key!=='audience'){guidedWrites.set(key,value);written.push(key);}
         }
+        pendingTurn={text,selected,data,written,protectedEdits};
       }
-      if(changed)finish.hidden=false;
-      if(protectedEdits)guideStatus.textContent='Vos retouches en cours ont été conservées.';
-      history.push({role:'user',text,step:selected},{role:'assistant',text:data.reply});
-      if(Array.from(step.options).some(o=>o.value===data.next))step.value=data.next;
+      // A turn is announced only once its proposed text is actually saved.
+      if(!(await flushDraftChanges()))throw new Error('Enregistrement du texte non confirmé. Réessayez.');
+      loading.remove();
+      message('user',label||(skip?'Je passe cette étape.':text));
+      let keys=narrativeKeys;
+      if(selected==='family')keys=['familyHeading','familyStory','message'];
+      if(selected==='decor')keys=['decorHeading','decorStory','message'];
+      const written=keys.filter(key=>pendingTurn.written.includes(key)&&fieldValue(key)===guidedWrites.get(key));
+      const passages=[...new Set(written.map(fieldValue).filter(Boolean))];
+      if(passages.length)message('composition',passages.join('\n\n'));
+      if(pendingTurn.protectedEdits)guideStatus.textContent='Vos retouches en cours ont été conservées.';
+      pendingTurn=null;
+      finish.hidden=!hasText();
+      needsDetail=data.needsDetail===true;
+      const reply=data.next==='review'&&!data.reply.includes('?')
+        ? 'Souhaitez-vous changer un mot ou ajouter un dernier détail ?'
+        : data.reply;
+      message('assistant',reply);
+      history.push({role:'user',text,step:selected},{role:'assistant',text:reply,step:selected,needsDetail});
+      selectStep(data.next==='review'&&!noel?'detail':data.next);
       if(!skip&&promptBox.value.trim()===text.trim())promptBox.value='';
-      if(!offerPhoto(data.photoOffer,data.reply)){
-        if(data.next==='review'){message('assistant',data.reply);complete();return;}
-        message('assistant',data.reply);
-        showChoices(data.needsDetail===true);
-      }
+      showChoices(needsDetail);
+      offerPhoto(data.photoOffer);
+      remember();
     }catch(error){
       loading.remove();
       if(!promptBox.value.trim())promptBox.value=text;

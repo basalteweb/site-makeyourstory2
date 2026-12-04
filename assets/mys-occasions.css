@@ -1,3 +1,4 @@
+@import url("/assets/mys-direction.css?v=albums-illustrations-4");
 .oc-card{--paper:#fbf1e7;--ink:#512a37;--accent:#a74654;--wash:#ecc9bf;color:var(--ink);background:var(--paper);max-width:980px;margin:1.5rem auto;overflow:hidden;border-radius:4px;box-shadow:0 24px 70px #120d1b28;font-family:Georgia,serif;text-align:left}
 .oc-premiers-jours{--paper:#fff9ed;--ink:#304b49;--accent:#5a7771;--wash:#d4e5da}.oc-confettis{--paper:#ffefb8;--ink:#4e236a;--accent:#824012;--wash:#ffc977}.oc-a-table{--paper:#f8f2de;--ink:#34452a;--accent:#5c6536;--wash:#d5ddb7}
 .oc-cover{display:flex;align-items:center;justify-content:center;gap:clamp(1rem,4vw,4rem);text-align:center;isolation:isolate;position:relative;padding:clamp(2rem,6vw,5rem);min-height:320px;background:radial-gradient(ellipse at 10% 12%,var(--wash),transparent 65%),var(--paper)}
@@ -5,7 +6,7 @@
 @media(max-width:600px){.oc-cover{flex-direction:column;padding:2.6rem 1.25rem 1.8rem}.oc-cover figure{width:72%;max-width:265px}.oc-card{margin:.6rem auto}.oc-letter{padding:1.55rem}}
 
 /* Each leaf has a separate composition and decorative background. */
-.oc-card.oc-confettis {
+.oc-card[data-birthday-book] {
   --night: #152939;
   --gold: #eed29b;
   --paper: #fff8eb;
@@ -27,23 +28,18 @@
   scroll-margin-top: 1rem;
 }
 [data-birthday-book][data-book-ready] [data-birthday-scene][aria-hidden="true"] {display:none}
+.oc-confettis[data-birthday-book] {--art:url('/assets/mys-confettis-nuit.webp');--album-ground:#10202f;--album-reader:#fff8eb}
 .birthday-scene--cover {
-  background:
-    linear-gradient(90deg, #071522ed 0%, #0c1929a6 44%, #17233812 80%),
-    url('/assets/mys-confettis-nuit.webp') center 57% / cover no-repeat,
-    #10202f;
+  background:linear-gradient(90deg,var(--album-wash,#071522ed) 0%,var(--album-fade,#0c1929a6) 44%,#17233812 80%),
+    var(--art) center 57% / cover no-repeat,var(--album-ground,#10202f);
 }
-.birthday-scene--story {
-  background:
-    linear-gradient(105deg,#302137f5 5%,#46273ce8 55%,#5f364daf),
-    url('/assets/mys-confettis-nuit.webp') center 24% / 130% auto no-repeat,
-    #342638;
+.birthday-scene--story,.birthday-scene--memory,.birthday-scene--recollection,.birthday-scene--closing {
+  background:linear-gradient(105deg,var(--album-wash,#302137f5) 5%,var(--album-fade,#46273ce8) 67%,#5f364daf),
+    var(--art) center 24% / cover no-repeat,var(--album-ground,#342638);
 }
 .birthday-scene--rendezvous {
-  background:
-    linear-gradient(120deg,#074043ca,#1a474ada 65%,#0b383ebf),
-    url('/assets/mys-confettis-nuit.webp') right bottom / cover no-repeat,
-    #103e43;
+  background:linear-gradient(120deg,var(--album-wash,#074043ca),var(--album-fade,#1a474ada) 65%,#0b383ebf),
+    var(--art) right bottom / cover no-repeat,var(--album-ground,#103e43);
 }
 .birthday-scenery {position:absolute;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
 .birthday-scenery::before,.birthday-scenery::after {
@@ -66,30 +62,37 @@
 .birthday-stage {display:grid;align-content:center;align-items:center;gap:clamp(1.3rem,4vw,3rem);min-width:0}
 .birthday-stage:has(.birthday-photo){grid-template-columns:minmax(0,1fr) minmax(140px,30%)}
 .birthday-heading,.birthday-story-copy {min-width:0}
-.oc-confettis .birthday-label {
+[data-birthday-book] .birthday-label {
   display:flex;align-items:center;gap:.7rem;
   margin:0 0 1.15rem;color:var(--gold);
   font:650 .75rem/1.45 system-ui,sans-serif;
   letter-spacing:.13em;text-transform:uppercase;
 }
+.oc-premiers-jours[data-birthday-book] .birthday-label,
+.oc-eternite[data-birthday-book] .birthday-label {
+  width:fit-content;max-width:100%;box-sizing:border-box;
+  background:#fff8eaf2;color:#263c33;border-radius:2px;
+  padding:.42rem .68rem;font-weight:700;letter-spacing:.1em;
+}
+.oc-eternite[data-birthday-book] .birthday-label {color:#55343c}
 .birthday-label::before {content:"";width:2.2rem;height:1px;background:currentColor}
-.oc-confettis .birthday-heading h1 {
+[data-birthday-book] .birthday-heading h1 {
   margin:0;max-width:16ch;color:var(--paper);
   font:normal clamp(3rem,6.6vw,6.35rem)/1 Georgia,serif;
   letter-spacing:-.05em;text-wrap:balance;overflow-wrap:anywhere;
 }
-.oc-confettis .birthday-photo {min-width:0;margin:0;text-align:center}
+[data-birthday-book] .birthday-photo {min-width:0;margin:0;text-align:center}
 .birthday-photo img {display:block;width:auto;max-width:100%;height:auto;max-height:23rem;margin-inline:auto;border-radius:3px;box-shadow:0 0 0 1px #e6cc9290,0 .7rem 2rem #07141c45}
-.oc-confettis .birthday-photo .mys-photo-caption {color:#f7e8d8;font:italic .95rem/1.45 Georgia,serif}
-.oc-confettis .birthday-phrase,.oc-confettis .birthday-ticket h2 {margin:0 0 .45em;color:var(--paper);font:normal clamp(2.15rem,4.5vw,3.8rem)/1.07 Georgia,serif;letter-spacing:-.036em;text-wrap:balance;overflow-wrap:anywhere}
-.oc-confettis .birthday-story-copy p {max-width:53ch;margin:0 0 .85em;color:#fff4ea;font:400 clamp(1.04rem,1.5vw,1.22rem)/1.59 system-ui,sans-serif;overflow-wrap:anywhere}
+[data-birthday-book] .birthday-photo .mys-photo-caption {color:#f7e8d8;font:italic .95rem/1.45 Georgia,serif}
+[data-birthday-book] .birthday-phrase,[data-birthday-book] .birthday-ticket h2 {margin:0 0 .45em;color:var(--paper);font:normal clamp(2.15rem,4.5vw,3.8rem)/1.07 Georgia,serif;letter-spacing:-.036em;text-wrap:balance;overflow-wrap:anywhere}
+[data-birthday-book] .birthday-story-copy p {max-width:53ch;margin:0 0 .85em;color:#fff4ea;font:400 clamp(1.04rem,1.5vw,1.22rem)/1.59 system-ui,sans-serif;overflow-wrap:anywhere}
 .birthday-ticket {background:var(--paper);border:1px solid #e1ccac;padding:clamp(1.4rem,4vw,3.4rem);box-shadow:0 1rem 2rem #03222135;max-width:42rem;width:100%;box-sizing:border-box;justify-self:center}
-.oc-confettis .birthday-ticket h2 {color:var(--ink);font-style:italic}
+[data-birthday-book] .birthday-ticket h2 {color:var(--ink);font-style:italic}
 .birthday-facts {margin:1rem 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1rem 1.4rem;padding:1.2rem 0 0;border-top:1px solid #d5c7ac}
 .birthday-facts dt {color:#72532d;font:650 .73rem/1.45 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase}
 .birthday-facts dd {margin:.28rem 0 0;color:var(--ink);font:500 1.02rem/1.5 system-ui,sans-serif;white-space:pre-line;overflow-wrap:anywhere}
-.oc-confettis .birthday-ticket .birthday-signature,.oc-confettis .birthday-story-copy .birthday-signature {margin:1.3rem 0 0;color:#745531;font:italic 1.53rem/1.35 Georgia,serif;overflow-wrap:anywhere}
-.oc-confettis .birthday-story-copy .birthday-signature{color:var(--gold)}
+[data-birthday-book] .birthday-ticket .birthday-signature,[data-birthday-book] .birthday-story-copy .birthday-signature {margin:1.3rem 0 0;color:#745531;font:italic 1.53rem/1.35 Georgia,serif;overflow-wrap:anywhere}
+[data-birthday-book] .birthday-story-copy .birthday-signature{color:var(--gold)}
 .birthday-nav {display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:clamp(1.6rem,4vw,3rem);flex-wrap:wrap}
 .birthday-nav a {display:inline-flex;align-items:center;gap:.65rem;min-height:44px;padding:.2rem .1rem;color:#fff4e0;font:600 .94rem/1.4 system-ui,sans-serif;text-decoration:none}
 .birthday-nav .birthday-forward {padding:.6rem 1.25rem;border-radius:2rem;color:#172c35;background:var(--gold);margin-left:auto}
@@ -125,3 +128,101 @@
 }
 .mys-private-render:has([data-birthday-book])>.mys-preview-imprint::after{content:"Aperçu privé · MakeYourStory"}
 form[data-mys-rewrite]{display:flex;justify-content:center;margin:1.15rem auto}
+
+/* Each book uses its own illustration in every scene, with changing viewpoints. */
+.oc-premiers-jours[data-birthday-book] {
+  --art:url('/assets/mys-naissance-decor.webp');--album-ground:#c9d6c9;--album-reader:#253d36;
+  --album-wash:#f8f6e8ed;--album-fade:#eff0dfb8;--album-glass:#f9f8e9da;
+  --album-link:#35594d;--album-position:68% 52%;--gold:#435e50;
+}
+.oc-billet-doux[data-birthday-book] {
+  --art:url('/assets/mys-amour-decor.webp');--album-ground:#472632;--album-reader:#fff5ee;
+  --album-wash:#291521ed;--album-fade:#49213788;--album-glass:#341d2de6;
+  --album-link:#804451;--album-position:72% 54%;--gold:#f3d4c5;
+}
+.oc-a-table[data-birthday-book] {
+  --art:url('/assets/mys-table-decor.webp');--album-ground:#323a30;--album-reader:#fffae8;
+  --album-wash:#1d3029ea;--album-fade:#26352d95;--album-glass:#22372de8;
+  --album-link:#5b673a;--album-position:66% 55%;--gold:#f6dfa3;
+}
+.oc-eternite[data-birthday-book] {
+  --art:url('/assets/mys-mariage-decor.webp');--album-ground:#f3e5d4;--album-reader:#493430;
+  --album-wash:#fbf4eeeb;--album-fade:#fff2e4a8;--album-glass:#faf3e9e3;
+  --album-link:#6c4952;--album-position:70% 55%;--gold:#71444e;
+}
+.oc-card[data-birthday-book]:not(.oc-confettis) .birthday-scene {
+  background:linear-gradient(95deg,var(--album-wash),var(--album-fade) 48%,transparent 86%),
+    var(--art) var(--album-position) / cover no-repeat,var(--album-ground);
+}
+.oc-card[data-birthday-book]:not(.oc-confettis) .birthday-scenery::before,
+.oc-card[data-birthday-book]:not(.oc-confettis) .birthday-scenery::after {content:none}
+.oc-card[data-birthday-book]:not(.oc-confettis) .birthday-scene--story {background-position:center, 38% center}
+.oc-card[data-birthday-book]:not(.oc-confettis) .birthday-scene--memory {background-position:center, 70% top}
+.oc-card[data-birthday-book]:not(.oc-confettis) :is(.birthday-heading h1,.birthday-phrase,.birthday-story-copy p,.birthday-photo .mys-photo-caption) {color:var(--album-reader)}
+.oc-card[data-birthday-book]:not(.oc-confettis) .birthday-story-copy {max-width:39rem;padding:clamp(1.05rem,3vw,2.4rem);background:var(--album-glass);border-inline-start:2px solid var(--gold)}
+.oc-card[data-birthday-book]:not(.oc-confettis) .birthday-heading {width:fit-content;padding:.9rem 1rem .9rem 0}
+.oc-card[data-birthday-book]:not(.oc-confettis) .birthday-back {color:var(--album-reader);background:var(--album-glass);padding:.5rem 1rem;border-radius:2rem}
+.oc-card[data-birthday-book]:not(.oc-confettis) .birthday-forward,.album-directions {color:#fffdf6;background:var(--album-link);border:1px solid #fff9}
+.oc-billet-doux .birthday-heading h1,.oc-eternite .birthday-heading h1 {font-style:italic}
+.oc-premiers-jours .birthday-photo img {border-radius:3rem 3rem .4rem .4rem}
+.oc-a-table .birthday-ticket {border-block:4px double #738254}
+.oc-eternite .birthday-ticket,.oc-billet-doux .birthday-ticket {border-block:4px double #c2a198}
+.album-programme {margin:1rem 0 0;padding:0;list-style:none}
+.album-programme li {color:var(--ink);font:500 1.03rem/1.5 system-ui,sans-serif;overflow-wrap:anywhere;border-block-start:1px solid #dbcdb8;padding:.72rem 0}
+.album-programme strong {display:block;color:#6b4938}
+.album-directions {display:inline-flex;align-items:center;margin-top:1.2rem;min-height:44px;padding:.4rem 1rem;border-radius:1.6rem;font:600 .94rem/1.4 system-ui,sans-serif;text-decoration:none}
+@media (max-width:600px){
+  .oc-card[data-birthday-book]:not(.oc-confettis) .birthday-scene--cover {
+    background-image:linear-gradient(70deg,var(--album-wash),var(--album-fade) 42%,transparent 90%),var(--art);
+  }
+  .oc-card[data-birthday-book]:not(.oc-confettis) .birthday-scene--rendezvous:has(.birthday-photo) .birthday-stage {grid-template-columns:1fr}
+}
+
+
+/* Portrait, note and handwritten leaves take the rhythm of a paper keepsake. */
+.oc-premiers-jours .album-prologue {
+  margin:0;max-width:11ch;color:var(--album-reader);font:italic 400 clamp(3rem,6.6vw,6.35rem)/1.04 Georgia,serif;
+  letter-spacing:-.05em;overflow-wrap:anywhere;
+}
+.oc-premiers-jours .album-handwritten {
+  margin:0 0 .23em;color:var(--album-reader);font:italic 400 clamp(3.2rem,7.8vw,7.4rem)/1.1 "Snell Roundhand","Apple Chancery","URW Chancery L",Georgia,serif;
+  text-wrap:balance;overflow-wrap:anywhere;
+}
+.oc-premiers-jours[data-birthday-book] .birthday-story-copy {
+  box-sizing:border-box;border:0;padding:clamp(1.4rem,4vw,3.8rem);background:
+    repeating-linear-gradient(3deg,transparent 0 3px,#6c573506 4px 5px),var(--album-glass);
+  clip-path:polygon(0 1%,5% .6%,12% 1.4%,20% 0,28% 1.4%,36% .4%,44% 1%,53% 0,64% .7%,74% .2%,83% 1%,91% .4%,100% 1%,100% 99.3%,94% 98.8%,87% 99.9%,78% 98.8%,70% 99.4%,61% 98.6%,51% 99.9%,40% 98.7%,30% 99.3%,21% 98.8%,10% 99.9%,0 99%);
+}
+.oc-premiers-jours .birthday-scene--portrait .birthday-stage {position:relative;display:grid;grid-template-columns:1fr}
+.oc-premiers-jours .birthday-scene--portrait .birthday-photo {width:100%;justify-self:center}
+.oc-premiers-jours .birthday-scene--portrait .birthday-photo img {width:auto;height:auto;max-height:min(65svh,32rem);margin-inline:auto;background:#fff8e9;box-shadow:0 .6rem 2rem #14291b36;border:.5rem solid #fff9eb;border-radius:1px}
+.oc-premiers-jours .birthday-photo--story {padding:.45rem .45rem .9rem;background:#fff8e9;box-shadow:.6rem .5rem 0 #f6f2e7,.6rem .6rem 2rem #11261b33;transform:rotate(2deg)}
+.oc-premiers-jours .birthday-photo--story img {border-radius:1px;box-shadow:none}
+.oc-premiers-jours .birthday-photo--story .mys-photo-caption {color:#355245!important}
+.oc-card[data-birthday-book] .birthday-scene--closing .birthday-stage {text-align:center;justify-items:center}
+.oc-card[data-birthday-book] .birthday-scene--closing .birthday-story-copy {max-width:35rem}
+.oc-card[data-birthday-book] .birthday-scene--closing .birthday-phrase {font-size:clamp(1.55rem,3.4vw,2.4rem);font-style:italic}
+.oc-card[data-birthday-book] .birthday-scene--closing .birthday-story-copy p:not(.birthday-signature) {font:400 clamp(1.2rem,2.4vw,1.8rem)/1.45 Georgia,serif}
+.oc-confettis[data-birthday-book] :is(.birthday-heading h1,.birthday-phrase,.birthday-story-copy p) {color:var(--album-reader)}
+.oc-confettis[data-birthday-book] .birthday-story-copy {width:fit-content;padding:clamp(.65rem,2vw,1.7rem);background:var(--album-glass,#21172799)}
+.oc-confettis[data-birthday-book] .birthday-forward {color:#14282f;background:#f6dfa3}
+.oc-confettis[data-birthday-book] .birthday-back {background:#162231cd;padding:.4rem .8rem;border-radius:1.55rem}
+.oc-confettis[data-birthday-book] .birthday-ticket h2 {color:var(--ink)}
+.birthday-scene--cover .birthday-heading>.birthday-signature {color:var(--album-reader);font:italic 1.2rem/1.5 Georgia,serif}
+.album-contact-sheet {position:relative;min-width:0;margin:0 10% 1.65rem 0}
+.album-contact-mini {position:absolute;width:43%;right:-11%;bottom:-1.55rem;transform:rotate(-8deg);padding:4px 4px 8px;background:#fff9eb;box-shadow:0 .2rem .7rem #17332242}
+.album-contact-mini img {display:block;width:100%;height:auto;max-height:7rem;object-fit:contain}
+@media (max-width:600px){
+  .album-contact-sheet {width:min(86%,17rem);margin-inline:auto}
+  .album-contact-sheet .birthday-photo img {max-height:12rem;margin-inline:auto}
+  .album-contact-mini {width:33%}
+}
+.oc-billet-doux .birthday-scene--story .birthday-story-copy {border-block:1px solid #d5ab983d;border-inline:0;background:linear-gradient(110deg,var(--album-glass),var(--album-wash));transform:rotate(-.55deg)}
+.oc-a-table .birthday-scene--memory .birthday-story-copy {outline:1px solid #d3ca9566;outline-offset:-.5rem;padding:clamp(1.7rem,4vw,3rem)}
+.oc-eternite .birthday-scene--memory .birthday-story-copy {border-block-start:3px double var(--gold);border-inline-start:0}
+.oc-premiers-jours .birthday-scene--reveal {text-align:center}
+.oc-premiers-jours .birthday-scene--reveal .birthday-story-copy {margin:auto;min-width:min(100%,22rem)}
+@keyframes album-leaf-enter {from{opacity:0;transform:perspective(65rem) rotateY(-5deg) translateX(.6rem)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference){
+  [data-book-ready] .birthday-stage {transform-origin:left center;animation:album-leaf-enter .52s ease-out both}
+}
