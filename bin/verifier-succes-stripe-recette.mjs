@@ -18,7 +18,7 @@ const db=await openDatabase(cfg);
 const stripe=new Stripe(cfg.stripeKey,{timeout:15000,maxNetworkRetries:1});
 assert.equal(cfg.stripeWebhookSecret?.startsWith('whsec_'),true);
 const command=process.argv[2];
-assert.ok(['ouvrir','verifier','annuler'].includes(command));
+assert.ok(['ouvrir','verifier','annuler','afficher'].includes(command));
 const file='/tmp/mys-recette-success.json';
 let draft, stripeSession, preserve=false;
 const jar=new Map();
@@ -37,7 +37,13 @@ try {
     preserve=true;
     assert.match(stripeSession,/^cs_test_/);
     for(const [k,v] of saved.cookies)jar.set(k,v);
-    if(command==='annuler'){
+    if(command==='afficher'){
+      const session=await stripe.checkout.sessions.retrieve(stripeSession);
+      assert.equal(session.livemode,false);
+      assert.ok(session.url);
+      const hex=Buffer.from(session.url).toString('hex').toUpperCase();
+      for(const row of process.argv.slice(3).map(Number))console.log('L'+row+' '+hex.slice(row*48,(row+1)*48).match(/.{1,8}/g)?.join(' '));
+    } else if(command==='annuler'){
       const s=await stripe.checkout.sessions.retrieve(stripeSession);
       if(s.status==='open')await status(await request(draft+'/annuler',{}),303);
       else assert.equal(s.status,'expired','La session ne doit pas être expirée après un paiement réussi.');
