@@ -18,7 +18,9 @@ for(const [slug,template] of Object.entries(templates)){
     for(const [,id] of current.matchAll(/href="#([^"]+)"/g))assert.ok(current.includes(`id="${id}"`),id);
     const path=collectionCover(slug);
     assert.ok(renderStudioVitrine('index.html').includes(path));
-    assert.ok(renderStudioVitrine('faire-parts.html').includes(path));
+    const catalogue=renderStudioVitrine('faire-parts.html');
+    assert.ok(catalogue.includes(path));
+    assert.ok(catalogue.includes(`<form method="post" action="/creer/brouillons"><input type="hidden" name="modele" value="${slug}">`));
     const image=await readFile(new URL('..'+path,import.meta.url));
     assert.equal(image.toString('ascii',8,12),'WEBP');
   });

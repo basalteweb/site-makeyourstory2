@@ -146,3 +146,23 @@ test('un prénom absent est omis dans le titre, le message et le chapitre après
     assert.doesNotMatch(renderOccasion('confettis',turn.patch),/\[\s*pr[ée]nom\s*\]/iu);
   }
 });
+
+test('le guide suit le souvenir de danse au lieu de redistribuer les places des proches sur la carte',async()=>{
+  const text='Je fête mes trente ans en boîte de nuit au club Orion avec mes amis. Ma sœur vient aussi, c’est elle qui m’a appris à danser.';
+  const casting='Qui aimeriez-vous faire apparaître aux premiers rangs de la carte, vos amis seuls ou aussi votre sœur ?';
+  const song='Sur quel morceau votre sœur vous apprenait-elle à danser ?';
+  const patch={message:'Ma sœur m’a appris à danser. Pour mes trente ans, retrouvez-moi sur la piste !'};
+  for(const retry of [song,casting]){
+    let attempts=0;
+    const fetchImpl=(...args)=>fake({reply:attempts++?retry:casting,sceneQuote:'au club Orion',ready:false,patch},body=>{
+      if(attempts===2)assert.match(JSON.parse(body.input).pointsAReprendre.join(' '),/morceau/);
+    })(...args);
+    const turn=await occasionTurn('confettis',{step:'opening',message:text},{},{},{env,fetchImpl});
+    assert.equal(attempts,2);
+    assert.equal(turn.patch.message,patch.message);
+    assert.equal(turn.next,'detail');
+    assert.match(turn.reply,/morceau/i);
+    assert.doesNotMatch(turn.reply,/faire apparaître|premiers rangs|qui aimeriez-vous/i);
+    if(retry===song)assert.equal(turn.reply,song);
+  }
+});

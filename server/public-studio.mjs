@@ -5,9 +5,9 @@ import { collectionCover, templates } from './selfserve-catalogue.mjs';
 const base='https://makeyourstory.fr';
 const links={models:'/faire-parts.html',prices:'/tarifs.html',guide:'/comment-ca-marche.html',faq:'/faq.html',studio:'/creer/'};
 const models=[
-  ...Object.entries(occasions).map(([slug,t])=>({slug,event:t.category,tag:t.label,desc:t.sample.message,kind:t.category})),
-  {slug:'joyeuses-fetes',event:'voeux',tag:'Carte de vœux · Hiver',desc:'Votre famille, votre sapin, vos mots. Faites défiler vos souvenirs sous les lumières de Noël, avec, si vous le souhaitez, une lettre du pôle Nord.',kind:'winter'},
-  {slug:'eternite',event:'mariage',tag:'Faire-part · Mariage',desc:'Vos invités découvrent votre histoire à deux, puis le lieu et les rendez-vous de la journée.',kind:'wedding'}
+  ...Object.entries(occasions).map(([slug,t])=>({slug,tag:t.label,desc:t.sample.message,kind:t.category})),
+  {slug:'joyeuses-fetes',tag:'Carte de vœux · Hiver',desc:'Votre famille, votre sapin, vos mots. Faites défiler vos souvenirs sous les lumières de Noël, avec, si vous le souhaitez, une lettre du pôle Nord.',kind:'winter'},
+  {slug:'eternite',tag:'Faire-part · Mariage',desc:'Vos invités découvrent votre histoire à deux, puis le lieu et les rendez-vous de la journée.',kind:'wedding'}
 ];
 const data={
   'index.html':{title:'Des moments qui méritent mieux qu’un message',description:'Créez une invitation, un faire-part ou une déclaration avec vos mots et vos photos. Voyez votre création avant de payer et partagez-la par lien ou QR code.'},
@@ -52,7 +52,7 @@ function cards({priceOnly=false}={}) {
       ${priceOnly?'':`<a class="sv-model-art edition-catalogue-cover" href="${e(demo)}" aria-label="Découvrir ${e(t.name)}"><img src="${collectionCover(m.slug)}" alt="" loading="lazy"></a>`}
       <div class="sv-model-copy">${eyebrow(m.tag)}<h3>${e(t.name)}</h3><p>${e(m.desc)}</p>
       <p class="sv-price"><strong>${e(euro(t.amount))} TTC</strong> <span>uniquement pour publier</span></p>
-      <div class="sv-actions">${action('Choisir '+t.name,links.studio+'?evenement='+m.event)}${action('Voir la démo',demo,'quiet')}</div></div></article>`;
+      <div class="sv-actions"><form method="post" action="/creer/brouillons"><input type="hidden" name="modele" value="${e(m.slug)}"><button type="submit" class="sv-button sv-button--primary">Choisir ${e(t.name)} <span aria-hidden="true">→</span></button></form>${action('Voir la démo',demo,'quiet')}</div></div></article>`;
   }).join('')}</div>`;
 }
 function intro(path,tag,inside=''){
