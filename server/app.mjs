@@ -76,7 +76,16 @@ export async function createApp(config = configFrom(), { stripeClient } = {}) {
   });
   app.use((req,res,next)=>{
     if (!['GET','HEAD','OPTIONS'].includes(req.method)) {
-      assert(req.get('origin')===config.origin,403,'Rechargez le formulaire depuis MakeYourStory avant de réessayer.');
+      const sentOrigin=req.get('origin');
+      let sameSiteStudio=false;
+      // Some browsers omit Origin for this same-origin multipart fetch.
+      // Limit the fallback to the authenticated/private editor route, not ordinary POSTs.
+      if(sentOrigin===undefined && req.method==='POST' && req.get('x-studio')==='1'
+          && req.get('sec-fetch-site')==='same-origin' && /^\/creer\/brouillons\/[a-f0-9-]{36}\/enregistrer$/.test(req.path)) {
+        const referer=req.get('referer');
+        if(referer) try { sameSiteStudio=new URL(referer).origin===config.origin; } catch {}
+      }
+      assert(sentOrigin===config.origin || sameSiteStudio,403,'Rechargez le formulaire depuis MakeYourStory avant de réessayer.');
       privatePage(res);
     }
     next();
