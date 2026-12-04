@@ -63,7 +63,8 @@ export function authMiddleware(db, config) {
           const person = await one(tx, `select id,exists(select 1 from professional_accounts p where p.owner_id=c.id) as professional from customers c where c.email=$1 and (
             exists(select 1 from administrators a where a.customer_id=c.id) or
             exists(select 1 from professional_accounts p where p.owner_id=c.id) or
-            exists(select 1 from orders o where o.customer_id=c.id and (o.paid_at is not null or o.source='professional')))`, [email]);
+            exists(select 1 from orders o where o.customer_id=c.id and (o.paid_at is not null or o.source='professional'))
+            ${config.selfserveAvailable?'or exists(select 1 from selfserve_drafts d where d.owner_id=c.id)':''})`, [email]);
           if (!person) return;
           await loginMail(tx,config,person.id,email,person.professional?'pro':'client');
         });
@@ -90,7 +91,12 @@ export function authMiddleware(db, config) {
           const account=await one(tx,'select exists (select 1 from administrators where customer_id=$1) as admin',[match.customer_id]);
           return {...account,destination:match.destination};
         });
-        res.cookie(name, session, { ...cookieOptions, maxAge: 14 * 86400000 }).redirect(303, person.admin ? '/admin/' : person.destination==='pro'?'/pro/':'/espace/');
+        const returnName=config.live?'__Host-mys_draft_return':'mys_draft_return';
+        const returnDraft=config.selfserveAvailable && cookies(req)[returnName];
+        if(returnDraft) res.clearCookie(returnName,cookieOptions);
+        const returnPath=typeof returnDraft==='string' && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(returnDraft)
+          ? `/creer/brouillons/${returnDraft}/apercu` : null;
+        res.cookie(name, session, { ...cookieOptions, maxAge: 14 * 86400000 }).redirect(303, returnPath || (person.admin ? '/admin/' : person.destination==='pro'?'/pro/':'/espace/'));
       });
       router.post('/espace/deconnexion', async (req, res) => {
         const key = cookies(req)[name];

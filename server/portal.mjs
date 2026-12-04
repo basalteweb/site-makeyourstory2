@@ -74,7 +74,8 @@ export function clientPortal(router, ctx) {
       (select count(*) from responses r join events ev on ev.id=r.event_id where ev.project_id=p.id and r.message<>'' and r.organizer_read_at is null)
        +(select count(*) from guest_messages gm join responses r on r.id=gm.response_id join events ev on ev.id=r.event_id where ev.project_id=p.id and not gm.from_organizer and gm.read_at is null) as guest_unread
       from orders o left join projects p on o.id=p.order_id where o.customer_id=$1 order by o.created_at desc`,[req.user.id]);
-    if(!req.user.admin && req.query.accueil!=='1' && orders.length===1 && readyOrder(orders[0]) && ['confirmed','waiting_details'].includes(orders[0].status) && !orders[0].intake?.submitted_at) return res.redirect(303,`${clientBase}/${orders[0].id}/preparer`);
+    const hasStudio=ctx.config.selfserveAvailable && await one(db,'select id from selfserve_drafts where owner_id=$1 limit 1',[req.user.id]);
+    if(!hasStudio && !req.user.admin && req.query.accueil!=='1' && orders.length===1 && readyOrder(orders[0]) && ['confirmed','waiting_details'].includes(orders[0].status) && !orders[0].intake?.submitted_at) return res.redirect(303,`${clientBase}/${orders[0].id}/preparer`);
     const history = await many(db,`select t.* from timeline t join orders o on o.id=t.order_id
       where o.customer_id=$1 and not t.internal order by t.created_at desc limit 6`, [req.user.id]);
     const cards=dashboardCards(orders);
@@ -83,6 +84,7 @@ export function clientPortal(router, ctx) {
     res.send(page('Mon tableau de bord', `<section class="px-welcome"><div><p class="eyebrow">VOTRE ESPACE PERSONNEL</p><h2>Les belles histoires<br>commencent ici.</h2><p>Bienvenue${orders[0]?.client_name?`, ${e(orders[0].client_name)}`:''}. Vos souvenirs, votre création et les réponses de vos proches, réunis au même endroit.</p></div><div class="px-welcome-art" aria-hidden="true"><span>pour vous</span><b>♡</b><em>Make your story</em></div></section>
       <div class="px-dashboard-counts"><span><strong>${orders.length}</strong> création${orders.length>1?'s':''}</span><span><strong>${live}</strong> lien${live>1?'s':''} à partager</span><span><strong>${unread}</strong> message${unread>1?'s':''} à lire</span></div>
       ${cards?`<div class="px-section-heading"><h2>Vos histoires</h2><p>Un souvenir qui devient une expérience.</p></div><div class="px-card-grid">${cards}</div>`:panel('Votre première histoire',empty('Votre commande apparaîtra ici avec tous ses éléments dès qu’elle sera associée à votre adresse e-mail.')+btn('Découvrir les créations','/exemples.html',true))}
+      ${(ctx.config.selfserveEnabled||hasStudio)?panel('Créez à votre rythme',btn('Créer ou reprendre un brouillon','/creer/',true)):''}
       ${clientHistoryPanel(history)}`, { user:req.user,wide:true }));
   });
   router.get(`${clientBase}/:id/vignette`,auth.require,async(req,res)=>{

@@ -88,7 +88,10 @@ const checks = [
   ['/espace/connexion', 200],
   ['/espace/', 303, '/espace/connexion'],
   ['/admin/', 303, '/espace/connexion'],
-  ['/commande/', process.env.CHECKOUT_ENABLED === 'true' ? 200 : 503]
+  ['/commande/', process.env.SELFSERVE_ENABLED === 'true' && process.env.LEGACY_CHECKOUT_ENABLED === 'false'
+    ? 303 : process.env.CHECKOUT_ENABLED === 'true' ? 200 : 503,
+    process.env.SELFSERVE_ENABLED === 'true' && process.env.LEGACY_CHECKOUT_ENABLED === 'false' ? '/creer/' : undefined],
+  ...(process.env.SELFSERVE_ENABLED === 'true' ? [['/creer/', 200], ['/creer/modeles/eternite', 200], ['/creer/modeles/joyeuses-fetes', 200]] : [])
 ];
 for (const [path, status, location] of checks) {
   const response = await fetch(`http://127.0.0.1:3000${path}`, { redirect: 'manual' });

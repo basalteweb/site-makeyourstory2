@@ -1,0 +1,113 @@
+.mys-eternite{--mys-ink:#343126;--mys-gold:#806640;--mys-paper:#fbf6ec;display:grid;place-items:center;min-width:0;margin:0;padding:clamp(.65rem,3vw,2.4rem);isolation:isolate;color:var(--mys-ink);background:radial-gradient(ellipse at 42% 0%,#fbf8ef,#dfd2b9 88%);font-family:Georgia,'Times New Roman',serif}
+.mys-eternite *{box-sizing:border-box}
+.mys-eternite__paper{position:relative;display:grid;width:min(100%,56rem);min-width:0;gap:clamp(1.1rem,3vw,2.4rem);overflow:hidden;padding:clamp(1.6rem,5vw,4.2rem) clamp(1.1rem,6vw,4.2rem);text-align:center;background:repeating-linear-gradient(31deg,#95784d06 0 1px,transparent 1px 5px),radial-gradient(ellipse at 50% 40%,#fffdf7,var(--mys-paper) 75%);box-shadow:0 18px 55px #4d3e2e28}
+.mys-eternite__paper::before{content:"";position:absolute;inset:clamp(.45rem,1.3vw,1.05rem);border:1px solid #a48a5c70;outline:1px solid #a48a5c35;outline-offset:3px;pointer-events:none}
+.mys-eternite__cover,.mys-eternite__note,.mys-eternite__portrait{position:relative;z-index:1;min-width:0}
+.mys-eternite__cover{align-self:center}
+.mys-eternite__edition,.mys-eternite__occasion{margin:0;color:#6a573b;font:600 clamp(.59rem,1.45vw,.75rem)/1.5 system-ui,sans-serif;letter-spacing:.18em;text-transform:uppercase;overflow-wrap:anywhere}
+.mys-eternite__seal{display:grid;place-items:center;width:clamp(3.35rem,8vw,5rem);aspect-ratio:1;margin:clamp(1rem,2.7vw,2.25rem) auto .9rem;border:1px solid #9a7e50;outline:1px solid #c1a978;outline-offset:4px;border-radius:50%;color:var(--mys-gold);font-size:clamp(.95rem,2.4vw,1.5rem);letter-spacing:.12em}
+.mys-eternite__cover h1{max-width:14ch;margin:.4rem auto 0;color:var(--mys-ink);font:italic 400 clamp(2.6rem,8.5vw,6.6rem)/.98 Georgia,serif;letter-spacing:-.06em;overflow-wrap:anywhere;text-wrap:balance}
+.mys-eternite__date{margin:1rem 0 0;color:var(--mys-gold);font-size:clamp(.95rem,2vw,1.3rem);letter-spacing:.05em}
+.mys-eternite__portrait{width:min(100%,24rem);aspect-ratio:3/3.3;margin:.15rem auto 0;padding:.3rem;border:1px solid #a48a5c80;border-radius:50% 50% 3px 3px}
+.mys-eternite__portrait img{display:block;width:100%;height:100%;object-fit:cover;object-position:center 42%;border-radius:inherit}
+.mys-eternite__note{max-width:37ch;margin:0 auto}
+.mys-eternite__note span{font-size:1.55rem;color:var(--mys-gold)}
+.mys-eternite__note p{margin:.35rem 0 0;color:var(--mys-ink);font-size:clamp(1rem,2.2vw,1.35rem);line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+.mys-eternite__floral{position:absolute;width:clamp(5rem,24%,11rem);color:#ab8954;opacity:.63;pointer-events:none}
+.mys-eternite__floral svg{display:block;width:100%;height:auto}
+.mys-eternite__floral--left{bottom:.45rem;left:-.3rem;transform:rotate(-19deg)}
+.mys-eternite__floral--right{top:.4rem;right:-.3rem;transform:rotate(161deg)}
+@media(min-width:46rem){.mys-eternite--portrait .mys-eternite__paper{grid-template-columns:1.14fr 1fr}.mys-eternite--portrait .mys-eternite__note{grid-column:1/-1}.mys-eternite--portrait .mys-eternite__cover h1{font-size:clamp(3rem,7vw,5.6rem)}}
+@media(max-width:32rem){.mys-eternite__floral{opacity:.34}.mys-eternite__paper{padding-inline:1.2rem}.mys-eternite__edition,.mys-eternite__occasion{letter-spacing:.11em}}
+@media(prefers-reduced-motion:no-preference){.mys-eternite__cover{animation:mys-eternite-unfold .75s ease-out both}@keyframes mys-eternite-unfold{from{opacity:0;transform:translateY(.45rem)}to{opacity:1;transform:none}}}
+.mys-eternite__location{margin:.5rem 0 0;color:#6a573b;font:600 clamp(.7rem,1.5vw,.85rem)/1.4 system-ui,sans-serif;letter-spacing:.1em;overflow-wrap:anywhere}
+.mys-eternite__note .mys-eternite__signature{margin-top:.8rem;color:#6a573b;font-style:italic}
+/* Fonds de collection : lumière de soie et grain de papier, indépendants de la photo du couple. */
+.mys-eternite__paper{background:radial-gradient(ellipse at 50% 40%,#fffdf7dd 0%,#fff9ee70 53%,transparent 100%),url("/assets/mys-eternite-ambiance.svg") center/cover,var(--mys-paper)}
+.mys-eternite__portrait{overflow:hidden;background:#d7c7ac;box-shadow:0 .45rem 1.7rem #564a382e}
+.mys-eternite__portrait::after{position:absolute;inset:0;content:"";pointer-events:none;background:linear-gradient(180deg,#f6eadb10 45%,#30271d23);box-shadow:inset 0 0 1.4rem #f0dfc743}
+/* Décor photographique Éternité. Le centre ivoire reste lisible sur une photo réelle. */
+.mys-eternite__paper{min-height:clamp(34rem,65vw,44rem);align-content:center;background:radial-gradient(ellipse at 50% 43%,#fffdf4a8 0%,#fff9ef40 54%,transparent 87%),url("/assets/mys-eternite-decor.webp") center 48%/cover no-repeat,#f6eddf}
+.mys-eternite__paper::before{outline:0;border-color:#94774e65}
+.mys-eternite__floral{display:none}
+.mys-eternite__portrait{background:transparent;box-shadow:none}
+.mys-eternite__portrait img{mask-image:linear-gradient(to bottom,#000 83%,#0009 96%,transparent);border-radius:48% 48% .9rem .9rem}
+.mys-eternite__cover h1{text-wrap:balance;text-shadow:0 2px 20px #fff8}
+.mys-eternite__note p{text-shadow:0 1px 14px #fff9}
+@media(min-width:46rem){.mys-eternite__paper{background-position:center 45%}.mys-eternite__cover h1{max-width:16ch}}
+@media(max-width:42rem){.mys-eternite__paper{background-image:radial-gradient(ellipse at 49% 44%,#fffdf3b8 0%,#fff9ed43 53%,transparent 88%),url("/assets/mys-eternite-decor-mobile.webp")}}
+@media(prefers-reduced-motion:no-preference){
+ .mys-eternite__paper::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;background:linear-gradient(112deg,transparent 36%,#fff9ec9c 50%,transparent 64%);animation:mys-eternite-light 1.35s cubic-bezier(.16,.52,.2,1) both}
+ .mys-eternite__note{animation:mys-eternite-unfold .75s .2s ease-out both}
+ @keyframes mys-eternite-light{from{transform:translateX(-84%);opacity:.85}to{transform:translateX(84%);opacity:0}}
+}
+/* Le mode invitation longue conserve la couverture comme un premier chapitre. */
+.mys-eternite--story{gap:0;scroll-margin-top:1rem}
+.mys-eternite--story .mys-eternite__paper{min-height:clamp(34rem,79svh,51rem)}
+.mys-eternite__open{position:relative;z-index:3;justify-self:center;display:inline-flex;align-items:center;justify-content:center;gap:.8rem;min-height:44px;padding:.65rem 1.2rem;margin:.75rem auto 0;border:1px solid #8e744e;border-radius:99rem;background:#fff9edeb;color:#493b28;text-decoration:none;font:600 .85rem/1.35 system-ui,sans-serif}
+.mys-eternite__open:hover{background:#fffaf0;color:#332716}
+.mys-eternite__open:focus-visible{outline:2px solid #594324;outline-offset:3px}
+.mys-eternite__body{width:min(100%,56rem);min-width:0;background:#faf4e9;color:#3b3226;box-shadow:0 18px 55px #4d3e2e28;scroll-margin-top:1rem}
+.mys-eternite__chapter{padding:clamp(3rem,9vw,6.6rem) clamp(1.4rem,8vw,5rem);text-align:center;min-width:0;box-shadow:inset 0 1px #94774e31}
+.mys-eternite__chapter--letter{background:radial-gradient(ellipse at 50% 40%,#fffdf7,#f4e8d6)}
+.mys-eternite__chapter--programme{background:#3e4638;color:#fff4e3}
+.mys-eternite__chapter-kicker{margin:0 0 .85rem;text-transform:uppercase;letter-spacing:.15em;font:600 .72rem/1.5 system-ui,sans-serif;color:#775d33}
+.mys-eternite__chapter--programme .mys-eternite__chapter-kicker{color:#ecd29b}
+.mys-eternite__chapter h2{color:inherit;font:italic 400 clamp(2.2rem,6.3vw,4.7rem)/1.07 Georgia,serif;letter-spacing:-.043em;text-wrap:balance;margin:0 auto 1.6rem}
+.mys-eternite__prose{white-space:pre-line;overflow-wrap:anywhere;max-width:48ch;margin:.9rem auto;color:inherit;font-size:clamp(1.05rem,2.1vw,1.3rem);line-height:1.75}
+.mys-eternite__story-photo{display:grid;align-items:center;gap:clamp(1.4rem,5vw,3rem)}
+.mys-eternite__story-photo .mys-eternite__portrait{width:min(100%,24rem);margin:auto}
+.mys-eternite__story-photo img{aspect-ratio:4/5;height:auto;width:100%;border-radius:49% 49% .9rem .9rem}
+.mys-eternite__timeline{width:min(100%,36rem);padding:0;margin:1.4rem auto 0;text-align:left;list-style:none}
+.mys-eternite__timeline li{display:grid;grid-template-columns:5rem minmax(0,1fr);gap:clamp(.65rem,3vw,1.4rem);padding:1.05rem 0;border-bottom:1px solid #edd29c55;align-items:baseline}
+.mys-eternite__timeline li span{color:#f3d9a1;font:600 clamp(.72rem,2vw,.91rem)/1.5 system-ui,sans-serif}
+.mys-eternite__timeline li strong{font:400 clamp(1.02rem,2.35vw,1.26rem)/1.5 Georgia,serif;overflow-wrap:anywhere}
+.mys-eternite__venue{font-size:clamp(1.3rem,3vw,2rem);font-style:italic;overflow-wrap:anywhere}
+.mys-eternite__goodbye{padding:3.1rem 1.8rem;text-align:center;background:#eaddc7;color:#473a2b}
+.mys-eternite__goodbye span{font-size:1.7rem;color:#806640}
+.mys-eternite__goodbye p{font-size:clamp(1.25rem,3vw,1.8rem);margin:.65rem 0}
+.mys-eternite__goodbye em{overflow-wrap:anywhere}
+@media(min-width:46rem){.mys-eternite__story-photo--pair{grid-template-columns:1fr 1fr}.mys-eternite__story-photo--pair .mys-eternite__prose{text-align:left}}
+/* Écrin à deux volets, traversée photographique et raccourcis invités. */
+.mys-eternite__gate{position:absolute;inset:clamp(.65rem,2vw,1.35rem);display:flex;perspective:1300px;pointer-events:none;z-index:0}
+.mys-eternite__gate span{display:block;width:50%;border:1px solid #a48a5c43;border-bottom:0;border-top:0;background:linear-gradient(to right,#fff7e341,transparent 58%)}
+.mys-eternite__gate span:first-child{border-right:0;transform-origin:left center}
+.mys-eternite__gate span:last-child{border-left:0;transform-origin:right center;background:linear-gradient(to left,#fff7e34a,transparent 56%)}
+.mys-eternite--story .mys-eternite__cover{z-index:2}
+.mys-eternite--story .mys-eternite__body:focus{outline:none}
+.mys-eternite--story .mys-eternite__open[data-eternite-open]{min-height:48px;box-shadow:0 6px 22px #59432428;transition:background .22s,color .22s,box-shadow .22s}
+.mys-eternite--story .mys-eternite__open[data-eternite-open]:hover{box-shadow:0 8px 28px #59432443}
+.mys-eternite__journey{display:flex;flex-wrap:wrap;justify-content:center;gap:.45rem 1.15rem;padding:.7rem 1rem;background:#fff9ed;border-bottom:1px solid #9a7e5050}
+.mys-eternite__journey a{color:#59472e;text-decoration:underline;text-underline-offset:.25em;font:600 .76rem/1.35 system-ui,sans-serif;display:inline-flex;align-items:center;min-height:32px}
+.mys-eternite__chapter[id]{scroll-margin-top:.6rem}
+.mys-eternite__chapter--cinema{padding:0;background:#f6eddd;overflow:hidden}
+.mys-eternite__cinema-scene{position:relative;display:grid;align-items:end;isolation:isolate;min-height:clamp(23rem,63svh,38rem);background:#333e31;text-align:left;overflow:hidden}
+.mys-eternite__cinema-scene .mys-eternite__portrait{position:absolute;inset:0;z-index:-1;margin:0;overflow:hidden}
+.mys-eternite__cinema-scene .mys-eternite__portrait img{width:100%;height:100%;object-fit:cover;object-position:center 45%;border-radius:0;mask-image:none}
+.mys-eternite__cinema-scene .mys-eternite__portrait::after{border-radius:0;box-shadow:none;background:linear-gradient(180deg,#121c1700 13%,#18201912 41%,#172019b5 76%,#131c17f0 100%)}
+.mys-eternite__cinema-title{margin:0;padding:2.2rem clamp(1.4rem,8vw,4.7rem);color:#fff7e9;max-width:39rem}
+.mys-eternite__cinema-title .mys-eternite__chapter-kicker{color:#eed49b;text-shadow:0 2px 8px #111}
+.mys-eternite__cinema-title h2{margin:0;color:#fff7e9;text-shadow:0 2px 22px #131913aa;font-size:clamp(2.5rem,8vw,5.4rem)}
+.mys-eternite__cinema-caption{padding:clamp(1.8rem,5vw,3.8rem) clamp(1.4rem,8vw,5rem);background:radial-gradient(ellipse at 50% 60%,#fffdf7,#f5ebd8)}
+@media(prefers-reduced-motion:no-preference){
+ .mys-eternite--opening .mys-eternite__gate span:first-child{animation:mys-eternite-door-left .78s cubic-bezier(.36,.1,.25,1) both}
+ .mys-eternite--opening .mys-eternite__gate span:last-child{animation:mys-eternite-door-right .78s cubic-bezier(.36,.1,.25,1) both}
+ .mys-eternite--opening .mys-eternite__open[data-eternite-open]{animation:mys-eternite-open-warmth .75s ease-out both}
+ .mys-eternite--arrived>h2,.mys-eternite--arrived .mys-eternite__cinema-title{animation:mys-eternite-chapter-in .87s cubic-bezier(.16,.54,.24,1) both}
+ .mys-eternite--arrived .mys-eternite__timeline li{animation:mys-eternite-chapter-in .7s ease-out both}
+ .mys-eternite--arrived .mys-eternite__timeline li:nth-child(2){animation-delay:.06s}
+ .mys-eternite--arrived .mys-eternite__timeline li:nth-child(3){animation-delay:.12s}
+ .mys-eternite--arrived .mys-eternite__timeline li:nth-child(4){animation-delay:.18s}
+ @keyframes mys-eternite-door-left{from{transform:rotateY(0)}to{transform:translateX(-104%) rotateY(-27deg);opacity:0}}
+ @keyframes mys-eternite-door-right{from{transform:rotateY(0)}to{transform:translateX(104%) rotateY(27deg);opacity:0}}
+ @keyframes mys-eternite-open-warmth{from{box-shadow:0 0 0 0 #b59856a0}to{box-shadow:0 0 0 18px #b5985600}}
+ @keyframes mys-eternite-chapter-in{from{opacity:.74;transform:translateY(.7rem)}to{opacity:1;transform:none}}
+}
+.mys-eternite__gate::before{content:"";position:absolute;inset:0 0 auto;height:34%;clip-path:polygon(0 0,100% 0,50% 100%);background:linear-gradient(180deg,#fff7df95,#e2c99a0e 92%);transform-origin:top center}
+.mys-eternite__gate::after{content:"";position:absolute;inset:auto 0 0;height:20%;clip-path:polygon(0 100%,50% 0,100% 100%);background:linear-gradient(0deg,#fff7df7d,#e2c99a0a 85%)}
+@media(prefers-reduced-motion:no-preference){
+ .mys-eternite--opening .mys-eternite__gate::before{animation:mys-eternite-flap .76s cubic-bezier(.36,.1,.25,1) both}
+ .mys-eternite--opening .mys-eternite__gate::after{animation:mys-eternite-flap-bottom .76s cubic-bezier(.36,.1,.25,1) both}
+ @keyframes mys-eternite-flap{from{transform:rotateX(0)}to{transform:rotateX(-72deg) translateY(-45%);opacity:0}}
+ @keyframes mys-eternite-flap-bottom{to{transform:translateY(103%);opacity:0}}
+}

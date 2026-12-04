@@ -1,0 +1,314 @@
+import { randomUUID } from 'node:crypto';
+import QRCode from 'qrcode';
+import multer from 'multer';
+import sharp from 'sharp';
+import { addHistory, customerByEmail, many, one } from './db.mjs';
+import { assert, checked, cookies, dateValue, digest, emailAddress, integer, mac, privatePage, sameToken, token, uuid, validToken, value } from './common.mjs';
+import { limited, loginMail } from './auth.mjs';
+import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, post, submit } from './ui.mjs';
+
+const templates = Object.freeze({
+  eternite: { name:'Éternité', product:'mariage', amount:1490, category:'mariage', css:'/assets/mys-eternite.css',
+    sample:{ title:'Camille & Julien', message:'Nous serions heureux de vous retrouver pour célébrer notre mariage, entourés de ceux qui comptent le plus pour nous.',
+      signature:'Camille et Julien', date:'2027-06-26', location:'Domaine des Tilleuls', photoUrl:'/images/demo-mariage-01.webp',
+      story:'Tout a commencé par un café qui devait durer dix minutes. Il y a eu des voyages, des matins ordinaires devenus précieux, et un jour cette évidence : nous voulions écrire la suite ensemble.',
+      program:'15 h 30 · La cérémonie — Un premier oui sous les tilleuls.\n17 h 00 · Le cocktail — Un verre dans le jardin, le temps de se retrouver.\n20 h 00 · Le dîner — À table, à la lumière des bougies.\n22 h 30 · La fête — On compte sur vous pour ouvrir la piste.',
+      address:'Durtol, Puy-de-Dôme, France', details:'Prévoyez une petite veste pour la soirée dans le jardin. Un parking est prévu à l’entrée du domaine.' } },
+  'joyeuses-fetes': { name:'Joyeuses fêtes', product:'anniversaire', amount:990, category:'voeux', css:'/assets/mys-fetes.css',
+    sample:{ title:'Joyeuses fêtes', message:'Que cette fin d’année soit pleine de douceur, de lumière et de beaux moments ensemble.', signature:'La famille Martin' } }
+});
+const photoUpload=multer({ storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:10,fieldSize:4000} }).single('photo');
+async function cleanPhoto(file) {
+  if(!file) return null;
+  let converted;
+  try {
+    const source=sharp(file.buffer,{limitInputPixels:40000000,failOn:'error'});
+    const {format}=await source.metadata();
+    if(['jpeg','png','webp'].includes(format)) {
+      // Orientation is applied before the output is resized and re-encoded without EXIF.
+      converted=await source.rotate().resize(1800,1800,{fit:'inside',withoutEnlargement:true}).webp({quality:82}).toBuffer();
+    }
+  } catch { /* Let the validation error explain unsupported content safely. */ }
+  return assert(converted?.length>0&&converted,400,'Importez une photographie JPG, PNG ou WebP valide, de 5 Mo maximum.');
+}
+const productOf = (slug) => assert(Object.hasOwn(templates, slug) && templates[slug],404,'Ce modèle n’est pas disponible.');
+const browserName = (config) => config.live ? '__Host-mys_drafts' : 'mys_drafts';
+export const draftReturnName = (config) => config.live ? '__Host-mys_draft_return' : 'mys_draft_return';
+const cookieOptions = (config) => ({ httpOnly:true, secure:config.live, sameSite:'lax', path:'/' });
+const pathTo = (id) => `/creer/brouillons/${id}`;
+const publicTo = (key) => `/i/${key}`;
+const monthsFor = async (tx) => integer((await one(tx,"select value from settings where key='publication_months'"))?.value || '12',1,60);
+const fields = (data, template) => ({
+  title:value(data.title,76,true), message:value(data.message,650), signature:value(data.signature,72),
+  date:dateValue(data.date), location:value(data.location,110),
+  ...(template==='eternite' ? {
+    story:value(data.story,1600), program:value(data.program,1400), address:value(data.address,220), details:value(data.details,1200)
+  } : {})
+});
+export function pruneSelfserveDrafts(db) {
+  return db.query(`delete from selfserve_drafts d where d.updated_at < now() - interval '30 days'
+    and not exists (select 1 from selfserve_purchases p where p.draft_id=d.id)`);
+}
+
+async function renderDesign(slug, c) {
+  const renderer = slug === 'eternite'
+    ? (await import('./template-eternite.mjs')).renderEternite
+    : (await import('./template-joyeuses-fetes.mjs')).renderFetes;
+  return renderer(c);
+}
+const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js"></script></head>`);
+
+export function selfserveRoutes(router,{ db, config, stripe, auth }) {
+  const rawBrowser = (req) => cookies(req)[browserName(config)];
+  const browserDigest = (req) => validToken(rawBrowser(req)) ? digest(rawBrowser(req)) : null;
+  const anonymousBrowser = (req,res) => {
+    const current=rawBrowser(req);
+    if(validToken(current)) return digest(current);
+    const fresh=token();
+    res.cookie(browserName(config),fresh,{...cookieOptions(config),maxAge:30 * 86400000});
+    return digest(fresh);
+  };
+  function owned(tx,req,id,lock=false) {
+    return one(tx,`select d.id,d.owner_id,d.browser_digest,d.claim_email,d.template,d.contents,d.revision,d.photo is not null as has_photo,d.current_order_id,
+      o.payment_status,o.paid_at from selfserve_drafts d left join orders o on o.id=d.current_order_id
+      where d.id=$1 and (
+      (d.owner_id is not null and d.owner_id=$2::uuid) or (d.owner_id is null and d.browser_digest=$3))
+      and (d.owner_id is not null or d.updated_at > now() - interval '30 days')
+      ${lock?'for update of d':''}`,[uuid(id),req.user?.id || null,browserDigest(req)])
+      .then(row=>assert(row,404,'Brouillon introuvable.'));
+  }
+  async function claim(req, draft) {
+    if(!draft.owner_id && req.user?.email === draft.claim_email && req.user?.id) {
+      const updated=await one(db,`update selfserve_drafts set owner_id=$2,browser_digest=null,claim_email=null
+        where id=$1 and owner_id is null and browser_digest=$3 and claim_email=$4 returning id`,
+        [draft.id,req.user.id,browserDigest(req),req.user.email]);
+      if(updated) return owned(db,req,draft.id);
+    }
+    return draft;
+  }
+  const route='/creer/brouillons/:id';
+  const stamped=(draft, months)=>mac(config.secret,`selfserve:${draft.id}:${draft.template}:${draft.revision}:${productOf(draft.template).amount}:${months}:${config.termsVersion}`);
+  const info=(d)=>productOf(d.template);
+  function verifyPublicKey(raw) {
+    return assert(validToken(raw) && raw,404,'Création indisponible.');
+  }
+  async function livePurchase(raw) {
+    const p=await one(db,`select p.template,p.snapshot,p.photo is not null as has_photo,p.public_key from selfserve_purchases p
+      join orders o on o.id=p.order_id where p.public_key=$1 and p.expires_at>now() and o.payment_status in ('paid','partial_refund')
+      and o.paid_at is not null`,[verifyPublicKey(raw)]);
+    return assert(p,404,'Création indisponible.');
+  }
+  async function getPurchase(draft) {
+    if(!draft.current_order_id) return;
+    return one(db,`select p.public_key,p.expires_at,p.published_at,p.template,p.snapshot,o.payment_status from selfserve_purchases p
+      join orders o on o.id=p.order_id where p.order_id=$1`,[draft.current_order_id]);
+  }
+  function showPrivate(res,title,body,user,slug,extras={}) {
+    privatePage(res);
+    res.type('html').send(shell(title,body,slug,{user,wide:true,...extras}));
+  }
+  router.get('/creer/',async(req,res)=>{
+    const mine=await many(db,`select id,template,contents from selfserve_drafts
+      where owner_id=$1::uuid or (owner_id is null and browser_digest=$2 and updated_at>now()-interval '30 days')
+      order by updated_at desc limit 12`,[req.user?.id || null,browserDigest(req)]);
+    const catalog=Object.entries(templates).map(([slug,t])=>panel(t.name,`<p>${t.category==='mariage'?'Faire-part de mariage':'Carte de vœux de fin d’année'} · ${e(euro(t.amount))} TTC à la publication.</p>
+      <div class="button-row">${btn('Voir la démonstration',`/creer/modeles/${slug}`,true)}${post('/creer/brouillons',hidden('modele',slug)+submit('Personnaliser gratuitement'))}</div>`)).join('');
+    const drafts=mine.length?panel('Reprendre une création',`<ul class="px-list">${mine.map(d=>`<li>${btn(d.contents.title||info(d).name,pathTo(d.id),true)}</li>`).join('')}</ul>`):'';
+    assert(config.selfserveEnabled||mine.length,404,'Le studio autonome n’est pas encore ouvert.');
+    showPrivate(res,config.selfserveEnabled?'Créez gratuitement, publiez quand vous êtes prêt':'Reprenez une création',
+      config.selfserveEnabled?`<div class="px-card-grid">${catalog}</div>${drafts}`:drafts,req.user);
+  });
+  router.get('/creer/modeles/:slug',async(req,res)=>{
+    assert(config.selfserveEnabled,404,'Le studio autonome n’est pas encore ouvert.');
+    const t=productOf(req.params.slug);
+    showPrivate(res,t.name, (await renderDesign(req.params.slug,t.sample))+panel('Personnalisez ce modèle',
+      `<p>${e(euro(t.amount))} TTC uniquement au moment de publier.</p>${post('/creer/brouillons',hidden('modele',req.params.slug)+submit('Personnaliser gratuitement'))}`),req.user,req.params.slug);
+  });
+  router.post('/creer/brouillons',async(req,res)=>{
+    assert(config.selfserveEnabled,404,'Le studio autonome n’est pas encore ouvert.');
+    const t=productOf(req.body.modele);
+    await limited(db,req,config,'selfserve_create',12,86400);
+    const browser=req.user?null:anonymousBrowser(req,res);
+    const d=await db.transaction(async(tx)=>{
+      // Serializes the quota for this one owner/browser, not for the whole catalogue.
+      const k=Buffer.from(digest(req.user?.id||browser),'hex').readInt32BE(0);
+      await tx.query('select pg_advisory_xact_lock($1::bigint)',[k]);
+      const { count }=await one(tx,`select count(*)::int as count from selfserve_drafts
+        where current_order_id is null and (owner_id=$1::uuid or (owner_id is null and browser_digest=$2))`,[req.user?.id || null,browser]);
+      assert(count<8,409,'Vous avez atteint la limite de huit brouillons actifs.');
+      return one(tx,'insert into selfserve_drafts(owner_id,browser_digest,template,contents) values($1,$2,$3,$4) returning id',
+        [req.user?.id || null,browser,req.body.modele,t.category==='mariage'?{}:{title:'Joyeuses fêtes'}]);
+    });
+    res.redirect(303,pathTo(d.id));
+  });
+  router.get(route,async(req,res)=>{
+    const d=await claim(req,await owned(db,req,req.params.id));
+    const t=info(d), p=await getPurchase(d), path=pathTo(d.id);
+    const preview=btn('Voir mon aperçu privé',`${path}/apercu`,true);
+    if(d.paid_at) {
+      const live=p?.public_key&&new Date(p.expires_at)>new Date();
+      const publicUrl=live?`${config.origin}${publicTo(p.public_key)}`:'';
+      showPrivate(res,t.name,panel(live?'Votre création est publiée':'Votre création n’est pas en ligne',live
+        ? `<p>Votre page est accessible aux personnes disposant du lien.</p><p><a href="${e(publicUrl)}">${e(publicUrl)}</a></p>
+          <div class="button-row">${btn('Afficher le faire-part',publicUrl)}${btn('Télécharger le QR code',`${path}/qr.png`,true)}</div>
+          ${post(`${path}/depublier`,submit('Dépublier la création',true))}`
+        : '<p>La publication est expirée, désactivée ou remboursée.</p>')+preview+' '+btn('Voir ma commande',`/espace/commandes/${d.current_order_id}`,true),req.user,d.template);
+      return;
+    }
+    const c=d.contents;
+    const locked=d.payment_status==='pending';
+    const edit=post(`${path}/enregistrer`,
+      hidden('revision',d.revision)+field(t.category==='mariage'?'Vos prénoms':'Titre','title',c.title,'text','required maxlength="76"')
+      +area(t.category==='mariage'?'Votre invitation':'Votre message','message',c.message,'maxlength="650" spellcheck="true"')
+      +field('Signature (facultative)','signature',c.signature,'text','maxlength="72"')
+      +field('Date (facultative)','date',c.date,'date')
+      +field('Lieu (facultatif)','location',c.location,'text','maxlength="110"')
+      +`<label class="px-field"><span>Photo (facultative, 5 Mo maximum)</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>`
+      +(d.has_photo?check('Retirer la photo actuelle','retirer_photo'):'')
+      +(t.category==='mariage'?'<details class="mys-studio-sections" open><summary>Chapitres de votre invitation (facultatifs)</summary>'
+        +'<p>Ajoutez les chapitres utiles à vos invités. Les rubriques laissées vides n’apparaîtront pas.</p>'
+        +area('Notre histoire','story',c.story,'maxlength="1600" spellcheck="true" rows="5"')
+        +area('Programme : un moment par ligne','program',c.program,'maxlength="1400" rows="5" placeholder="15 h 30 · Cérémonie — Au jardin"')
+        +field('Adresse pour l’itinéraire','address',c.address,'text','maxlength="220"')
+        +area('Infos pratiques, accès, tenue…','details',c.details,'maxlength="1200" rows="4"')
+        +'</details>':'')
+      +'<p class="px-quiet" data-mys-save-status role="status">Le texte est enregistré pendant que vous écrivez. La photo est enregistrée avec le bouton ci-dessous.</p>'
+      +submit('Enregistrer et voir mon aperçu'),'enctype="multipart/form-data" data-mys-draft-form');
+    showPrivate(res,`Votre création · ${t.name}`,panel('Votre brouillon est privé',`<p>${e(euro(t.amount))} TTC uniquement au moment de publier. Aucun paiement demandé pour créer ou prévisualiser.</p>
+      ${locked?'<p>La version est verrouillée tant que la tentative de règlement est en cours. Si vous avez payé, actualisez la page après la confirmation de Stripe.</p>':edit}<p>${preview}</p>
+      ${locked?post(`${path}/annuler`,submit('Annuler cette tentative',true)):''}`),req.user,d.template);
+  });
+  router.post(`${route}/enregistrer`,async(req,_res,next)=>{
+    await owned(db,req,req.params.id);
+    await limited(db,req,config,'selfserve_edit',360,3600);
+    next();
+  },photoUpload,async(req,res)=>{
+    const photo=await cleanPhoto(req.file);
+    const revision=integer(req.body.revision,0,1000000000);
+    const saved=await db.transaction(async(tx)=>{
+      const d=await owned(tx,req,req.params.id,true);
+      assert(!d.paid_at&&d.payment_status!=='pending',409,'Terminez ou annulez le paiement avant de modifier cette version.');
+      assert(d.revision===revision,409,'Ce brouillon a changé. Rechargez la page pour continuer.');
+      const contents=fields(req.body,d.template);
+      await tx.query(`update selfserve_drafts set contents=$2,revision=revision+1,updated_at=now(),
+        photo=case when $3::bytea is not null then $3::bytea when $4 then null else photo end where id=$1`,
+        [d.id,contents,photo,checked(req.body.retirer_photo)]);
+      return {id:d.id,revision:d.revision+1};
+    });
+    if(req.get('x-studio')==='1') return res.json({revision:saved.revision});
+    res.redirect(303,`${pathTo(saved.id)}/apercu`);
+  });
+  router.get(`${route}/apercu`,async(req,res)=>{
+    const d=await claim(req,await owned(db,req,req.params.id));
+    const t=info(d), path=pathTo(d.id), p=await getPurchase(d);
+    const c=d.paid_at&&p ? p.snapshot : d.contents;
+    const preview=c.title?await renderDesign(d.template,{...c,photoUrl:d.has_photo?`${path}/photo.webp`:null}):'<p>Ajoutez d’abord un titre pour prévisualiser votre création.</p>';
+    let proceed='';
+    if(!d.paid_at&&c.title) {
+      if(d.owner_id&&config.publicCheckout&&config.selfserveEnabled) {
+        const months=await monthsFor(db);
+        proceed=post(`${path}/payer`,hidden('validation',stamped(d,months))+
+          `<p>Publication pendant ${months} mois · ${e(euro(t.amount))} TTC.</p>`+
+          check('J’ai validé l’aperçu et j’accepte les <a href="/cgv.html" target="_blank" rel="noopener">conditions générales de vente</a>.','terms',false,'required')+
+          submit('Publier mon faire-part avec Stripe'));
+      } else if(!d.owner_id&&req.user) {
+        proceed=post(`${path}/rattacher`,submit('Rattacher à mon compte'));
+      } else if(!d.owner_id) {
+        proceed=post(`${path}/identification`,field('Votre adresse e-mail','email','','email','required maxlength="254" autocomplete="email"')+
+          submit('Valider et recevoir mon lien de connexion'));
+      } else {
+        proceed='<p>Le paiement est fermé dans cet environnement. Votre brouillon reste disponible.</p>';
+      }
+    }
+    showPrivate(res,'Votre aperçu privé',preview+panel('Avant de publier',`<p>${btn('Revenir à ma création',path,true)}</p>${proceed}`),req.user,d.template);
+  });
+  router.post(`${route}/identification`,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    assert(!d.owner_id && !req.user,409,'Ce brouillon est déjà lié à un compte.');
+    await limited(db,req,config,'selfserve_login_ip',12,3600);
+    const email=emailAddress(req.body.email);
+    await limited(db,req,config,'selfserve_login_email',4,900,email);
+    await db.transaction(async(tx)=>{
+      const current=await owned(tx,req,d.id,true);
+      assert(!current.owner_id,409,'Ce brouillon est déjà lié à un compte.');
+      const person=await customerByEmail(tx,email);
+      await tx.query('update selfserve_drafts set claim_email=$2 where id=$1',[d.id,email]);
+      await loginMail(tx,config,person.id,email);
+    });
+    res.cookie(draftReturnName(config),d.id,{...cookieOptions(config),maxAge:20 * 60000});
+    showPrivate(res,'Vérifiez votre boîte e-mail',panel('Un lien de connexion vous attend',
+      `<p>Ouvrez le lien dans le même navigateur pour reprendre votre brouillon.</p>${btn('Revenir à l’aperçu',`${pathTo(d.id)}/apercu`,true)}`),req.user);
+  });
+  router.post(`${route}/rattacher`,auth.require,async(req,res)=>{
+    const id=await db.transaction(async(tx)=>{
+      const d=await owned(tx,req,req.params.id,true);
+      if(!d.owner_id) await tx.query('update selfserve_drafts set owner_id=$2,browser_digest=null,claim_email=null where id=$1',[d.id,req.user.id]);
+      return d.id;
+    });
+    res.redirect(303,`${pathTo(id)}/apercu`);
+  });
+  router.post(`${route}/payer`,auth.require,async(req,res)=>{
+    assert(config.publicCheckout&&config.selfserveEnabled,503,'Le paiement est temporairement indisponible.');
+    assert(checked(req.body.terms),400,'Validez l’aperçu et les conditions générales.');
+    await limited(db,req,config,'selfserve_checkout',16,3600,req.user.id);
+    const order=await db.transaction(async(tx)=>{
+      const d=await owned(tx,req,req.params.id,true);
+      assert(d.owner_id===req.user.id && !d.paid_at,409,'Connectez-vous avec le compte qui détient cette création.');
+      const months=await monthsFor(tx), t=info(d);
+      assert(d.contents.title&&sameToken(req.body.validation,stamped(d,months)),409,'Votre aperçu ou son tarif a changé. Vérifiez-le avant de payer.');
+      if(d.current_order_id&&d.payment_status==='pending') return one(tx,'select * from orders where id=$1',[d.current_order_id]);
+      const created=await one(tx,`insert into orders(customer_id,product_id,product_name,category,amount,buyer_email,client_name,source,
+        terms_version,terms_accepted_at,checkout_key,publication_months) values($1,$2,$3,$4,$5,$6,$7,'checkout',$8,now(),$9,$10) returning *`,
+        [req.user.id,t.product,t.name,t.category,t.amount,req.user.email,d.contents.signature||req.user.email,config.termsVersion,randomUUID(),months]);
+      await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo)
+        select $1,id,contents,template,photo from selfserve_drafts where id=$2`,[created.id,d.id]);
+      await tx.query('update selfserve_drafts set current_order_id=$2,updated_at=now() where id=$1',[d.id,created.id]);
+      await addHistory(tx,created.id,'checkout','Aperçu privé validé avant ouverture de Stripe');
+      return created;
+    });
+    res.redirect(303,await stripe.begin(order));
+  });
+  router.post(`${route}/annuler`,auth.require,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    assert(d.owner_id===req.user.id && !d.paid_at && d.current_order_id,409,'Aucune tentative ouverte.');
+    await stripe.abandon(assert(await one(db,'select * from orders where id=$1',[d.current_order_id]),404,'Tentative introuvable.'));
+    res.redirect(303,pathTo(d.id));
+  });
+  router.post(`${route}/depublier`,auth.require,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    assert(d.owner_id===req.user.id&&d.paid_at,404,'Création introuvable.');
+    await db.query('update selfserve_purchases set public_key=null where order_id=$1',[d.current_order_id]);
+    res.redirect(303,pathTo(d.id));
+  });
+  router.get(`${route}/qr.png`,auth.require,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    assert(d.owner_id===req.user.id,404,'Création introuvable.');
+    const purchase=await getPurchase(d);
+    const p=await livePurchase(purchase?.public_key);
+    privatePage(res);
+    res.set('Content-Disposition','attachment; filename="makeyourstory-qr.png"').type('png')
+      .send(await QRCode.toBuffer(`${config.origin}${publicTo(p.public_key)}`,{width:640,margin:4,errorCorrectionLevel:'M'}));
+  });
+  const sendPhoto=(res,photo)=>{
+    assert(photo?.length,404,'Photo indisponible.');
+    privatePage(res);
+    res.set('Content-Security-Policy',"default-src 'none'; sandbox").type('webp').send(Buffer.from(photo));
+  };
+  router.get(`${route}/photo.webp`,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    const row=await one(db,'select photo from selfserve_drafts where id=$1',[d.id]);
+    sendPhoto(res,row?.photo);
+  });
+  router.get('/i/:key/photo.webp',async(req,res)=>{
+    const p=await livePurchase(req.params.key);
+    const row=await one(db,'select photo from selfserve_purchases where public_key=$1',[p.public_key]);
+    sendPhoto(res,row?.photo);
+  });
+  router.get('/i/:key',async(req,res)=>{
+    const p=await livePurchase(req.params.key);
+    privatePage(res);
+    const contents={...p.snapshot,photoUrl:p.has_photo?`${publicTo(p.public_key)}/photo.webp`:null};
+    res.set('Referrer-Policy','no-referrer').type('html').send(shell('Votre faire-part',await renderDesign(p.template,contents),p.template,{immersive:true,wide:true}));
+  });
+}

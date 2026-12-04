@@ -22,7 +22,16 @@ export function commerce(router, { db, config, stripe, auth }) {
     if (config.publicCheckout) return next();
     res.status(503).send(page('Commande en ligne indisponible', `<section class="px-panel"><p>Pour votre projet, contactez MakeYourStory.</p>${btn('Nous contacter', '/contact.html')}</section>`, { compact: true }));
   };
-  router.get('/commande/', purchaseAllowed, async (req, res) => {
+  // Only new orders switch. Previously started payments and private accounts
+  // keep their existing routes, and the Stripe webhook is unaffected.
+  const legacyStart = (req,res,next) => {
+    if(config.legacyCheckout===false) {
+      privatePage(res);
+      return res.redirect(303,'/creer/');
+    }
+    return purchaseAllowed(req,res,next);
+  };
+  router.get('/commande/', legacyStart, async (req, res) => {
     const offers = await catalog();
     if (!offers.length) return res.status(503).send(page('Commandes temporairement fermées', btn('Nous contacter','/contact.html'),{compact:true}));
     if (req.query.produit && !offers.some(p=>p.id===req.query.produit)) {
@@ -37,7 +46,7 @@ export function commerce(router, { db, config, stripe, auth }) {
         ${field('Adresse e-mail', 'email', '', 'email', 'required maxlength="254" autocomplete="email"')}
         ${area('Premières précisions sur votre projet (facultatif)', 'brief', '', 'maxlength="1200"')}</div>${submit('Vérifier ma commande')}`)}</section>`, { compact: true }));
   });
-  router.post('/commande/recapitulatif', purchaseAllowed, async (req, res) => {
+  router.post('/commande/recapitulatif', legacyStart, async (req, res) => {
     const product = assert(await offer(req.body.product), 404, 'Cette création est indisponible.');
     const data = formData(req.body);
     const months = await duration();
@@ -54,7 +63,7 @@ export function commerce(router, { db, config, stripe, auth }) {
       ${check(csrfTerms, 'terms', false, 'required')}<p><a class="px-link" href="/confidentialite.html">Politique de confidentialité</a></p>
       <div class="button-row">${submit(`Payer ${euro(product.amount)} avec Stripe`)}${btn('Modifier', `/commande/?produit=${product.id}`, true)}</div>`)}</section>`, { compact: true }));
   });
-  router.post('/commande/paiement', purchaseAllowed, async (req, res) => {
+  router.post('/commande/paiement', legacyStart, async (req, res) => {
     await limited(db, req, config, 'checkout_ip', 24, 3600);
     const product = assert(await offer(req.body.product), 404, 'Cette création est indisponible.');
     const data = formData(req.body);

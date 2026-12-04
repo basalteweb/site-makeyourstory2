@@ -4,10 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configFrom, assert, HttpError, privatePage } from './common.mjs';
-import { openDatabase, customerByEmail, many } from './db.mjs';
+import { openDatabase, customerByEmail, many, one } from './db.mjs';
 import { authMiddleware } from './auth.mjs';
 import { stripePayments } from './payments.mjs';
 import { commerce } from './commerce.mjs';
+import { selfserveRoutes, pruneSelfserveDrafts } from './selfserve.mjs';
 import { clientPortal } from './portal.mjs';
 import { adminPortal } from './admin.mjs';
 import { guestRsvp } from './rsvp.mjs';
@@ -26,8 +27,11 @@ const staticFiles = new Set(['robots.txt','sitemap.xml']);
 const publicFolders = ['assets/','images/','audio/','stories/demo/','categories/'];
 const assetTypes = new Set(['.css','.js','.webp','.png','.jpg','.jpeg','.svg','.mp3','.mp4','.ico','.woff2']);
 
-export async function createApp(config = configFrom()) {
+export async function createApp(config = configFrom(), { stripeClient } = {}) {
   const db = await openDatabase(config);
+  const selfserveAvailable=Boolean((await one(db,"select to_regclass('makeyourstory.selfserve_drafts') as installed")).installed);
+  assert(!config.selfserveEnabled||selfserveAvailable,500,'Appliquez la migration du studio autonome avant de l’activer.');
+  config.selfserveAvailable=selfserveAvailable;
   if (config.live && config.publicCheckout) {
     const business = await companySettings(db);
     assert(business.business_name && business.business_siret && business.business_address && config.vatNotice,500,
@@ -42,7 +46,7 @@ export async function createApp(config = configFrom()) {
     }
   });
   const auth = authMiddleware(db,config);
-  const stripe = stripePayments(db,config);
+  const stripe = stripePayments(db,config,stripeClient);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.proxyHops);
@@ -79,9 +83,10 @@ export async function createApp(config = configFrom()) {
   });
   app.use(express.urlencoded({extended:false,limit:'110kb',parameterLimit:125}));
   app.use(express.json({limit:'110kb'}));
-  app.use(['/espace','/admin','/pro','/retractation'],auth.load);
+  app.use(['/espace','/admin','/pro','/retractation','/creer'],auth.load);
   auth.register(app);
   const ctx = { db, auth, config, stripe, storage };
+  if (config.selfserveAvailable) selfserveRoutes(app,ctx);
   commerce(app,ctx);
   clientPortal(app,ctx);
   adminPortal(app,ctx);
@@ -108,6 +113,16 @@ export async function createApp(config = configFrom()) {
     let doc;
     try { doc=await readFile(resolve(root,documentPath),'utf8'); }
     catch(e) { if(e.code==='ENOENT') return missingPage(req,res); throw e; }
+    if (path === 'index.html' && config.selfserveEnabled) {
+      doc=doc.replace(/<!-- MYS_SELFSERVE_HERO_START -->[\s\S]*?<!-- MYS_SELFSERVE_HERO_END -->/,`
+        <p class="hero-lead">Créez gratuitement votre <strong>faire-part ou votre carte de vœux</strong>.
+          Personnalisez votre modèle, découvrez le résultat complet et payez uniquement si vous souhaitez le publier.</p>
+        <div class="hero-actions">
+          <a class="button button--pink" href="/creer/">Créer mon faire-part gratuitement <span aria-hidden="true">→</span></a>
+          <a class="button button--ghost" href="/creer/modeles/joyeuses-fetes">Voir « Joyeuses fêtes » <span aria-hidden="true">▷</span></a>
+        </div>
+        <div class="hero-meta"><span>Aperçu privé</span><span>Sans carte pour créer</span><span>Lien et QR code après publication</span></div>`);
+    }
     if (!path.startsWith('stories/demo')) {
       doc = doc.replace(/(<nav\b[^>]*\bclass="main-nav"[^>]*>.*?)(<\/nav>)/s,'$1<a href="/espace/">Mon espace</a>$2')
         .replace(/(<div\b[^>]*\bdata-mobile-menu[^>]*>.*?)(<\/div>)/s,'$1<a href="/espace/">Mon espace</a>$2');
@@ -163,7 +178,7 @@ export async function createApp(config = configFrom()) {
   const work = async()=>{
     if (working) return;
     working=true;
-    try { await flushMail(db,config); await pruneData(db); }
+    try { await flushMail(db,config); await pruneData(db); if (config.selfserveAvailable) await pruneSelfserveDrafts(db); }
     catch (error) { console.error('background_job_retry',error.code||error.name); }
     finally { working=false; }
   };

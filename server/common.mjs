@@ -22,6 +22,8 @@ export function configFrom(env = process.env) {
   const secret = env.APP_SECRET || (live ? '' : randomBytes(48).toString('hex'));
   const stripeKey = env.STRIPE_API_KEY || '';
   const publicCheckout = env.CHECKOUT_ENABLED === 'true';
+  const selfserveEnabled = env.SELFSERVE_ENABLED === 'true';
+  const legacyCheckout = !selfserveEnabled || env.LEGACY_CHECKOUT_ENABLED !== 'false';
   const mediator = env.CONSUMER_MEDIATOR?.trim() || '';
   const mediatorUrl = httpsUrl(env.CONSUMER_MEDIATOR_URL);
   const mediatorAddress = env.CONSUMER_MEDIATOR_ADDRESS?.trim() || '';
@@ -57,7 +59,7 @@ export function configFrom(env = process.env) {
   assert(!live || !publicCheckout || (env.TERMS_VERSION && mediator && mediatorUrl && mediatorAddress && env.ADMIN_NOTIFY_EMAIL),
     500, 'Version des CGV, coordonnées du médiateur et adresse de notification requises.');
   return {
-    mode, live, origin: origin.origin, databaseUrl, secret, publicCheckout, adminEmails, mailMode,
+    mode, live, origin: origin.origin, databaseUrl, secret, publicCheckout, selfserveEnabled, legacyCheckout, adminEmails, mailMode,
     port: Number(env.PORT || 3000), storageDir, migrate: !live || env.MIGRATE === 'true',
     databasePath: mode === 'test' ? 'memory://' : resolve(env.LOCAL_DATABASE_PATH || '.runtime/postgresql'),
     stripeKey, stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,

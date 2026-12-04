@@ -1,0 +1,10 @@
+.px-body form .button { margin-top:.5rem }
+.px-body .px-panel + .px-panel { margin-top:1.2rem }
+.mys-creation-preview { width:100%; min-width:0; margin:0 auto 1.6rem; }
+.mys-creation-preview img { max-width:100%; }
+.mys-creation-stage { display:grid; gap:1.5rem; }
+.mys-creation-stage > * { min-width:0; }
+@media (min-width:880px) { .mys-creation-stage { grid-template-columns:minmax(18rem, .8fr) minmax(0, 1.25fr); align-items:start; } }
+.mys-studio-sections{padding:1rem;margin:0 0 .9rem;border:1px solid #ded2ce;border-radius:.9rem}
+.mys-studio-sections summary{font-weight:650;cursor:pointer}
+.mys-studio-sections>p{margin:.65rem 0;font-size:.95rem}

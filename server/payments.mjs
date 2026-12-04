@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { addHistory, customerByEmail, ensureProject, one } from './db.mjs';
-import { assert, emailAddress, httpsUrl } from './common.mjs';
+import { assert, emailAddress, httpsUrl, token } from './common.mjs';
 import { queueMail } from './mail.mjs';
 import { euro, ref } from './ui.mjs';
 import { professionalBilling } from './professional-billing.mjs';
@@ -15,8 +15,8 @@ const stripeUrl = (value) => {
 };
 const billAddress = (address) => [address?.line1, address?.line2, [address?.postal_code, address?.city].filter(Boolean).join(' '), address?.country].filter(Boolean).join(', ');
 
-export function stripePayments(db, config) {
-  const stripe = config.stripeKey && new Stripe(config.stripeKey, { apiVersion:'2026-11-18.endive', timeout: 12000, maxNetworkRetries: 1, httpClient: Stripe.createFetchHttpClient() });
+export function stripePayments(db, config, testClient) {
+  const stripe = (config.mode === 'test' && testClient) || (config.stripeKey && new Stripe(config.stripeKey, { apiVersion:'2026-11-18.endive', timeout: 12000, maxNetworkRetries: 1, httpClient: Stripe.createFetchHttpClient() }));
   const professional=professionalBilling(db,config,stripe);
   const isLive = (resource) => resource.livemode === config.live;
   async function getSession(id) {
@@ -28,14 +28,16 @@ export function stripePayments(db, config) {
     if (order.stripe_session_id) return getSession(order.stripe_session_id);
     const created = Math.floor(new Date(order.created_at).getTime() / 1000);
     assert(Date.now() / 1000 - created < 3600, 409, 'Cette tentative a expiré. Revenez au récapitulatif.');
+    const selfserve = config.selfserveAvailable && await one(db,'select draft_id from selfserve_purchases where order_id=$1',[order.id]);
     const metadata = { integration, order_id: order.id, offer: order.product_id };
+    const studioReturn = selfserve && `${config.origin}/creer/brouillons/${selfserve.draft_id}`;
     return stripe.checkout.sessions.create({
       mode: 'payment', client_reference_id: order.id, customer_email: order.buyer_email,
       billing_address_collection: 'required', adaptive_pricing: { enabled: false },
       line_items: [{ price_data: { currency: 'eur', unit_amount: order.amount, product_data: { name: order.product_name } }, quantity: 1 }],
       metadata, payment_intent_data: { metadata }, integration_identifier: 'makeyourstory_RfGbKxZt',
-      success_url: `${config.origin}/paiement/confirmation?commande=${order.id}`,
-      cancel_url: `${config.origin}/paiement/retour?commande=${order.id}`,
+      success_url: studioReturn ? `${studioReturn}?paiement=confirmation` : `${config.origin}/paiement/confirmation?commande=${order.id}`,
+      cancel_url: studioReturn ? `${studioReturn}?paiement=retour` : `${config.origin}/paiement/retour?commande=${order.id}`,
       expires_at: created + 7200
     }, { idempotencyKey: `mys.checkout.${order.id}` });
   }
@@ -64,7 +66,7 @@ export function stripePayments(db, config) {
     if (captured) status = refunded >= captured ? 'refunded' : refunded > 0 ? 'partial_refund' : 'paid';
     else if (session?.status === 'expired') status = 'abandoned';
     else if (eventKind === 'checkout.session.async_payment_failed' || (pi?.status === 'requires_payment_method' && pi.last_payment_error)) status = 'failed';
-    return { sessionId: session?.id ?? null, piId: pi?.id ?? null, amount: session?.amount_total ?? pi?.amount,
+    return { sessionId: session?.id ?? null, sessionStatus:session?.status, piId: pi?.id ?? null, amount: session?.amount_total ?? pi?.amount,
       currency: session?.currency ?? pi?.currency, captured, refunded, status,
       email: session?.customer_details?.email || session?.customer_email || charge?.billing_details?.email || pi?.receipt_email,
       clientName: session?.customer_details?.name || charge?.billing_details?.name,
@@ -81,26 +83,40 @@ export function stripePayments(db, config) {
     const firstPaid = !order.paid_at && state.captured > 0;
     const captured = Math.max(order.captured_amount, state.captured);
     const refunded = Math.max(order.refunded_amount, state.refunded);
+    const selfserve = config.selfserveAvailable && await one(tx,'select draft_id from selfserve_purchases where order_id=$1',[order.id]);
+    const mayRetryFailed = !selfserve || (eventKind==='checkout.session.async_payment_failed' && state.sessionStatus==='complete');
     const status = captured ? (refunded === captured ? 'refunded' : refunded ? 'partial_refund' : 'paid')
-      : (order.payment_status === 'abandoned' ? 'abandoned' : state.status);
-    const stripeEmail = firstPaid && state.email ? emailAddress(state.email) : null;
-    const associated = stripeEmail && stripeEmail !== order.buyer_email ? await customerByEmail(tx, stripeEmail) : null;
+      : (order.payment_status === 'abandoned' ? 'abandoned' : state.status==='failed'&&!mayRetryFailed ? 'pending' : state.status);
+    const stripeEmail = !selfserve && firstPaid && state.email ? emailAddress(state.email) : null;
+    const associated = !selfserve && stripeEmail && stripeEmail !== order.buyer_email ? await customerByEmail(tx, stripeEmail) : null;
     const updated = await one(tx, `update orders set stripe_session_id=coalesce(stripe_session_id,$2),
       stripe_pi_id=coalesce(stripe_pi_id,$3),payment_status=$4,captured_amount=$5,refunded_amount=$6,
       receipt_url=coalesce($7,receipt_url),external_invoice_url=coalesce($8,external_invoice_url),
       paid_at=coalesce(paid_at,$9),billing_address=coalesce($10,billing_address),
       customer_id=coalesce($11,customer_id),buyer_email=coalesce($12,buyer_email)
       where id=$1 returning *`, [order.id, state.sessionId, state.piId, status, captured, refunded,
-      state.receipt, state.invoice, state.paidAt, state.billingAddress || null, associated?.id ?? null, stripeEmail || null]);
+      state.receipt, state.invoice, state.paidAt, state.billingAddress || null, associated?.id ?? null, selfserve ? null : stripeEmail || null]);
     if (status !== order.payment_status || firstPaid || refunded !== order.refunded_amount) {
       await addHistory(tx, order.id, eventKind, `Paiement Stripe · ${euro(captured)} encaissés · ${euro(refunded)} remboursés`);
     }
-    if (firstPaid) await ensureProject(tx, order.id);
+    if(selfserve) {
+      if(firstPaid && status!=='refunded') {
+        const published=assert(await one(tx,`update selfserve_purchases p set public_key=$2,published_at=now(),
+          expires_at=now()+make_interval(months => $3::int) where p.order_id=$1 and p.published_at is null
+          and exists(select 1 from selfserve_drafts d where d.id=p.draft_id and d.current_order_id=p.order_id)
+          returning draft_id`,[order.id,token(),order.publication_months]),409,'Cette tentative ne correspond plus à la création active.');
+        await addHistory(tx,order.id,'published','Création autonome publiée après confirmation de Stripe');
+        await queueMail(tx,order.buyer_email,'publication',{title:`Votre création est publiée · ${ref(order)}`,
+          message:'Votre paiement a été confirmé. Votre lien et votre QR code sont disponibles dans votre espace.',
+          link:`${config.origin}/creer/brouillons/${published.draft_id}`,button:'Retrouver ma création'},order.id,`selfserve-publication.${order.id}`);
+      }
+      if(status==='refunded') await tx.query('update selfserve_purchases set public_key=null where order_id=$1',[order.id]);
+    } else if (firstPaid) await ensureProject(tx, order.id);
     if (status === 'refunded') {
       await tx.query(`update projects set published_version=null,status='finalized',updated_at=now()
         where order_id=$1 and published_version is not null`, [order.id]);
     }
-    return { updated, firstPaid };
+    return { updated, firstPaid, selfserve:!!selfserve };
   }
 
   async function confirmations(tx, order) {
@@ -160,8 +176,8 @@ export function stripePayments(db, config) {
       const inserted = await one(tx, `insert into stripe_events (id,order_id,kind,occurred_at) values ($1,$2,$3,$4)
         on conflict (id) do nothing returning id`, [event.id, order.id, event.type, new Date(event.created * 1000).toISOString()]);
       if (!inserted) return;
-      const { updated, firstPaid } = await apply(tx, current, state, event.type);
-      if (firstPaid) await confirmations(tx, updated);
+      const { updated, firstPaid, selfserve } = await apply(tx, current, state, event.type);
+      if (firstPaid && !selfserve) await confirmations(tx, updated);
     });
   }
 
@@ -196,8 +212,8 @@ export function stripePayments(db, config) {
           values ($1,$2,$3,$4,$5,$6,$7,'legacy') returning *`, [owner.id, product.id, product.name, product.category, state.captured, email, state.clientName || email]);
         await addHistory(tx, order.id, 'legacy_import', 'Paiement existant rapproché par un administrateur', user.id, true);
       }
-      const { updated, firstPaid } = await apply(tx, order, state, 'reconciliation');
-      if (firstPaid && updated.source === 'checkout') await confirmations(tx,updated);
+      const { updated, firstPaid, selfserve } = await apply(tx, order, state, 'reconciliation');
+      if (firstPaid && !selfserve && updated.source === 'checkout') await confirmations(tx,updated);
       return updated;
     });
   }
