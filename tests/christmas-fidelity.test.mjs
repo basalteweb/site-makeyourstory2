@@ -149,3 +149,46 @@ test('une panne de relecture bloque la finale et reporte le souvenir en laissant
   assert.match(turn.photoOffer.question,/enfants autour du sapin/);
   assert.doesNotMatch(JSON.stringify(turn),/montagnes/);
 });
+
+test('la relecture corrige le nombre de destinataires et le geste de l’enfant avant toute nouvelle rédaction',async()=>{
+  const source='Nous avons décoré le sapin avec nos deux fils : le grand a six ans et le petit a un an.';
+  const state={audience:'mes amis',familyStory:source,winterOriginals:{familyStory:[source]}};
+  const candidate={
+    title:'Notre Noël',message:'À vous quatre, nos amis, nous souhaitons un très joyeux Noël.',
+    familyHeading:'À hauteur de sapin',
+    familyStory:'Le grand accroche la boule, le petit est près du sapin. Six ans pour l’un, un an pour l’autre.',
+    ending:'Les amis, on vous embrasse bien fort.'
+  };
+  const corrected={
+    message:'Les amis, on vous souhaite un Noël qui vous ressemble.',
+    familyStory:'Six ans pour notre grand, un an pour son petit frère. Si nous pouvions garder une décoration pour les Noëls à venir, ce serait celle-là : nos garçons à cet âge précis, autour du sapin avec nous.'
+  };
+  const calls=[];
+  const fetchImpl=async(url,request)=>{
+    assert.equal(url,'https://api.openai.com/v1/responses');
+    const body=JSON.parse(request.body);
+    calls.push(body.text.format.name);
+    if(calls.length===1){
+      assert.equal(calls[0],'story_turn');
+      return reply({patch:candidate});
+    }
+    assert.deepEqual(calls,['story_turn','christmas_fidelity']);
+    const input=JSON.parse(body.input);
+    assert.deepEqual(input.texteCandidat,candidate);
+    assert.deepEqual(input.preuves.textes,[source]);
+    return reply({issues:[
+      {field:'message',claim:'À vous quatre'},
+      {field:'familyStory',claim:'Le grand accroche la boule'}
+    ],patch:{title:'',familyHeading:'',ending:'',...corrected}});
+  };
+  const input=storyTurnInput({step:'finale',message:'Composer la carte',eligible:Object.keys(candidate)},state);
+  const turn=await storyTurn(input,{env:{...env,MYS_DIALOGUE_TRANSCRIPTION:'openai'},fetchImpl});
+  assert.deepEqual(calls,['story_turn','christmas_fidelity']);
+  assert.equal(turn.compositionPending,undefined);
+  for(const [key,value] of Object.entries({...candidate,...corrected}))assert.equal(turn.patch[key],value,key);
+  assert.match(turn.patch.familyStory,/six ans/i);
+  assert.match(turn.patch.familyStory,/un an\b/i);
+  for(const key of ['title','message','familyHeading','ending'])
+    assert.doesNotMatch(turn.patch[key],/\b(?:six|6|un|1) an(?:s)?\b/i,key);
+  assert.doesNotMatch(JSON.stringify(turn.patch),/vous quatre|accroche la boule/i);
+});

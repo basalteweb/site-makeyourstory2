@@ -235,21 +235,26 @@ function copiesClientSentence(source,text,{legacy=false}={}){
   if(written.length<4)return false;
   if(textWords(source).join(' ')===written.join(' '))return true;
   const printedSentences=[...sentences.segment(text)].map(({segment})=>textWords(segment));
-  for(const {segment} of sentences.segment(source)){
-    const original=segment.toLowerCase().normalize('NFC').match(/[\p{L}\d]+/gu)||[];
+  const statements=[...sentences.segment(source)].flatMap(({segment})=>{
+    if(legacy)return [segment];
+    const clauses=segment.split(/[;:]\s+/u);
+    const independent=clauses.length>1&&clauses.every(clause=>containsWholePredicate(clause.toLowerCase().match(/[\p{L}\d]+/gu)||[]));
+    return independent?[segment,...clauses]:[segment];
+  });
+  for(const statement of statements){
+    const original=statement.toLowerCase().normalize('NFC').match(/[\p{L}\d]+/gu)||[];
     const words=original.map(word=>plain(word).replace(/œ/g,'oe'));
     if(words.length<5)continue;
     if(hasPredicate(original)&&printedSentences.some(candidate=>keepsSentenceFrame(words,candidate)))return true;
-    for(let i=0;i<words.length-4;i++){
-      for(let j=0;j<written.length-4;j++){
+    const minimum=Math.max(5,Math.ceil(words.length*.8));
+    // The full proposition is the unit of comparison. Eight shared words may
+    // be nothing more than the name of an object inside a much longer sentence.
+    for(let i=0;i+minimum<=words.length;i++){
+      for(let j=0;j+minimum<=written.length;j++){
         if(words[i]!==written[j]||i&&j&&words[i-1]===written[j-1])continue;
         let size=1;
         while(i+size<words.length&&words[i+size]===written[j+size])size++;
-        if(size<5||size<8&&size<words.length*.8)continue;
-        // A legacy chapter is itself finished prose. The fact that it once
-        // appeared twice does not make every short clause in it a raw brief.
-        if(legacy&&size<words.length*.75)continue;
-        if(containsWholePredicate(original.slice(i,i+size)))return true;
+        if(size>=minimum&&containsWholePredicate(original.slice(i,i+size)))return true;
       }
     }
   }
@@ -423,16 +428,16 @@ function writingIssues(data,proposed,allowed){
   const address=new RegExp('\\b(?:vous(?: tou(?:s|tes)(?: les)?)?|(?:a|pour) tou(?:s|tes) les) '+cardinal,'g');
   const namedGroup=new RegExp('\\b(?:pour|a|aux|inviter|convier) (?:vous,? )?(?:(?:mes|nos|les) )?'+cardinal+' '+audienceNoun+'\\b','g');
   const statedSize=new RegExp('\\b(?:mes|nos|les) '+audienceNoun+' (?:sont|seront)(?: au nombre de)? '+cardinal,'g');
-  function addresseeCounts(text){
+  function addresseeCounts(text,fromAuthor=false){
     const counted=[...text.matchAll(address)].filter(match=>{
       const after=text.slice(match.index+match[0].length);
       // « Je garde pour vous deux places » counts seats. A vocative such as
       // « vous deux, qui… » or « à vous deux ! » counts readers.
       return quantity(match[1])>=2&&/^(?:\s*[,.:;!?…]|\s*$|\s+(?:qui|que|aussi|pour|avec|afin|tous|toutes|ensemble|et|en cette)\b)/.test(after);
     });
-    return [...counted,...text.matchAll(namedGroup),...text.matchAll(statedSize)].map(m=>quantity(m[1]));
+    return [...counted,...text.matchAll(namedGroup),...(fromAuthor?text.matchAll(statedSize):[])].map(m=>quantity(m[1]));
   }
-  const counts=new Set([...notes,'Pour '+(data.current.audience||'')].flatMap(line=>addresseeCounts(plain(line))));
+  const counts=new Set([...notes,'Pour '+(data.current.audience||'')].flatMap(line=>addresseeCounts(plain(line),true)));
   const actualScenes=notes.filter(line=>textWords(line).length>=5&&!audienceOf(line)&&!familyRecipient(line));
   const gestureEvidence=(actualScenes.length?actualScenes:[data.current.familyStory||'',data.current.decorStory||'']).map(plain).join(' ').replace(/[’']/g,' ');
   const actionSubject="(?:l ainee?|le cadet|la cadette|le plus (?:grand|petit|jeune)|le grand|le petit|l un|l autre|(?:leurs?|ses) (?:mains?|gestes?|doigts?|bras)|(?:nos|mes|les) (?:deux )?(?:enfants|garcons|filles|fils)|(?:mon|ma|notre|son|sa) (?:frere|s(?:oe|œ)ur|pere|mere|grand[- ](?:pere|mere)|tante|oncle)|ils?|elles?)";
@@ -586,7 +591,7 @@ async function recoverWriting(data,first,allowed,issuesFor,options){
   const target=data.step==='decor'?'decorStory':chaptersAllowed.find(key=>final&&(data.deferredStories?.[key]||data.current[key]))||chaptersAllowed[0]||allowed[0];
   const notes=data.history.filter(item=>item.role==='user').map(item=>item.text);
   const sources=Object.fromEntries(chaptersAllowed.map(field=>[field,final||field===target?privateSource(data,field):data.deferredStories?.[field]||'']).filter(([,source])=>source));
-  let result=arrangeReadingPages(data,first,allowed);
+  let result=arrangeReadingPages(data,await reviewReadingPages(data,first,allowed,options),allowed);
   if((data.step==='family'||final&&!/nouvelle r[eé]daction/i.test(data.message))&&allowed.includes('message')&&!data.current.message&&!result.patch.message&&
      (result.patch.familyStory||result.patch.decorStory||Object.keys(data.deferredStories||{}).length)){
     result.patch.message=greetingFor(data.current.audience);
@@ -613,7 +618,7 @@ async function recoverWriting(data,first,allowed,issuesFor,options){
     if(final&&!notes.length&&!Object.keys(sources).length)sourcesConfiees.texteInitial=data.current.message||data.current.ending||'';
     const revision={champsAReprendre:fields,sourcesConfiees,pointsAReprendre:problems};
     try{
-      const answer=await openaiTurn(data,options,revision);
+      const answer=await reviewReadingPages(data,await openaiTurn(data,options,revision),fields,options);
       for(const field of fields)if(typeof answer?.patch?.[field]==='string'&&answer.patch[field].trim())result.patch[field]=answer.patch[field];
       result=arrangeReadingPages(data,result,allowed);
     }catch{diagnostic('repair-unavailable',problems);}
@@ -657,9 +662,9 @@ async function recoverWriting(data,first,allowed,issuesFor,options){
   return result;
 }
 
-async function reviewReadingPages(data,proposal,allowed,issuesFor,{reviewFidelity,env,fetchImpl}){
-  if(proposal.compositionPending||proposal.deferredStory)return proposal;
+async function reviewReadingPages(data,proposal,allowed,{reviewFidelity,env,fetchImpl}){
   const final=data.step==='finale';
+  if(!final&&(!['family','decor'].includes(data.step)||literalRequest(data.message)))return proposal;
   const fields={};
   for(const key of allowed){
     if(!finaleFields.includes(key)||key==='message'&&data.step==='family'&&data.current.message)continue;
@@ -675,16 +680,10 @@ async function reviewReadingPages(data,proposal,allowed,issuesFor,{reviewFidelit
   const material={fields,sources:{original,draft},audience:data.current.audience||'',descriptionsPhotos:data.visuals.captions};
   const changes=await reviewFidelity(material,{env,fetchImpl});
   const corrected=Object.fromEntries(Object.entries(changes).filter(([key,value])=>Object.hasOwn(fields,key)&&typeof value==='string'&&value.trim()).map(([key,value])=>[key,cardCopy(value,key)]));
-  if(!Object.keys(corrected).length)return proposal;
-  const reviewed={...proposal,patch:{...proposal.patch,...corrected}};
-  if(!issuesFor(reviewed).length)return reviewed;
-  const repaired=await recoverWriting(data,reviewed,allowed,issuesFor,{env,fetchImpl});
-  if(repaired.compositionPending||repaired.deferredStory)return repaired;
-  const secondFields=Object.fromEntries(Object.keys(fields).map(key=>[key,repaired.patch[key]||fields[key]]));
-  const finalChanges=await reviewFidelity({...material,fields:secondFields},{env,fetchImpl});
-  for(const [key,value] of Object.entries(finalChanges))if(Object.hasOwn(fields,key)&&typeof value==='string'&&value.trim())repaired.patch[key]=cardCopy(value,key);
-  assert(!issuesFor(repaired).length,503,'Vos mots sont conservés. Le guide peut reprendre la rédaction.');
-  return repaired;
+  if(env.APP_MODE==='test'&&env.MYS_RECETTE_DIAGNOSTIC_NOEL==='true'){
+    console.info('RECETTE_REDACTION_NOEL',JSON.stringify({step:data.step,stage:'fact-check',fields:Object.keys(fields),corrections:corrected}));
+  }
+  return Object.keys(corrected).length?{...proposal,patch:{...proposal.patch,...corrected}}:proposal;
 }
 
 export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFidelity=reviewChristmasFidelity}={}){
@@ -719,8 +718,7 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFide
         for(const key of ['familyStory','decorStory'])if(eligible.includes(key)&&data.deferredStories?.[key]&&!safe[key])issues.push(key+' manque encore. Écris ici le souvenir conservé dans les sources privées.');
         return issues;
       };
-      recovered=await recoverWriting(payload,first,eligible,issuesFor,{env,fetchImpl});
-      recovered=await reviewReadingPages(payload,recovered,eligible,issuesFor,{reviewFidelity,env,fetchImpl});
+      recovered=await recoverWriting(payload,first,eligible,issuesFor,{env,fetchImpl,reviewFidelity});
       patch=printable(recovered);
     }catch{
       if(eligible.length)assert(false,503,'Vos mots sont enregistrés. La composition de votre carte peut être réessayée.');
@@ -806,14 +804,12 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFide
       if(futurePlan(data.message)&&!alreadyHappened(data.message)&&readingFields.some(k=>alreadyHappened(proposal?.patch?.[k]||'')))issues.push('Cet événement se prépare encore. Garde son temps futur.');
       return issues;
     };
-    proposed=await recoverWriting(data,proposed,allowed,issuesFor,{env,fetchImpl});
-    if(memoryStep&&(proposed.patch.familyStory||proposed.patch.decorStory)&&!literalRequest(data.message)){
-      try{
-        proposed=await reviewReadingPages(data,proposed,allowed,issuesFor,{reviewFidelity,env,fetchImpl});
-      }catch{
-        const key=data.step==='family'?'familyStory':'decorStory';
-        proposed={...proposed,patch:{},deferredStory:{field:key,source:privateSource(data,key)}};
-      }
+    try{
+      proposed=await recoverWriting(data,proposed,allowed,issuesFor,{env,fetchImpl,reviewFidelity});
+    }catch(error){
+      if(!memoryStep)throw error;
+      const key=data.step==='family'?'familyStory':'decorStory';
+      proposed={...proposed,patch:{},deferredStory:{field:key,source:privateSource(data,key)}};
     }
   }
   let question=mode==='openai'&&!isSkip(data.message)?guideQuestion(proposed?.reply):'';

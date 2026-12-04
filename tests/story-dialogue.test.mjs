@@ -697,3 +697,29 @@ test('les gestes restent liés au témoignage malgré les incises d’âge et le
   const result=await storyTurn(storyTurnInput({step:'family',message:trueSource},{}),accepted);
   assert.equal(accepted.calls,1);assert.equal(result.patch.familyStory,trueStory);
 });
+test('une demi-phrase attestée autour d’un nom précis peut rester dans un souvenir nouvellement construit',async()=>{
+  const source='À Noël mon frère et moi avons ressorti le vieux moule à biscuits en forme de lune de notre grand-mère.';
+  const transformed='C’est sa lune à elle. À nous deux, mon frère et moi avons ressorti le vieux moule à biscuits. Sa forme est celle que nous connaissons par notre grand-mère.';
+  for(const step of ['family','finale']){
+    const raw=step==='family'?{step,message:source}:{step,message:'Composer la carte',eligible:['familyStory'],history:[{role:'user',text:source}]};
+    const options=christmasModel([{patch:{familyStory:transformed}}]);
+    const result=await storyTurn(storyTurnInput(raw,{familyStory:source}),options);
+    assert.equal(options.calls,1);assert.equal(result.patch.familyStory,transformed);
+  }
+});
+test('une proposition complète reste repérée au milieu d’un long paragraphe',async()=>{
+  const clause='nous avons ressorti le moule de cuivre de notre grand-mère après le repas';
+  const source='Mon frère est venu plus tôt que prévu ; '+clause+'.';
+  const tooClose='Mon frère était en avance, et je repense à ce jour : '+clause+'. Il y avait une histoire dans ce cuivre.';
+  const revised='Mon frère est arrivé avant l’heure. Le repas terminé, nous avons retrouvé un peu de notre grand-mère dans le cuivre de son vieux moule.';
+  const options=christmasModel([{patch:{familyStory:tooClose}},{patch:{familyStory:revised}}]);
+  const result=await storyTurn(storyTurnInput({step:'family',message:source},{}),options);
+  assert.equal(options.calls,2);assert.equal(result.patch.familyStory,revised);
+});
+test('le nombre des personnes qui racontent peut figurer au chapitre sans compter les destinataires',async()=>{
+  const source='Pour cette promenade en famille, nous sommes partis à quatre.';
+  const revised='Nous étions tous les quatre. Pour Noël, c’est cette promenade que j’ai envie de partager avec vous.';
+  const model=christmasModel([{patch:{familyStory:revised}}]);
+  const result=await storyTurn(storyTurnInput({step:'family',message:source},{audience:'mes amis'}),model);
+  assert.equal(model.calls,1);assert.equal(result.patch.familyStory,revised);
+});
