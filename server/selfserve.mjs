@@ -59,11 +59,11 @@ const previewBody = (markup, isPrivate) => isPrivate
   : markup;
 const blankPreview = '<p>Ajoutez un titre pour voir apparaître votre création.</p>';
 async function renderPreview(slug, c, photoUrl, isPrivate = true, venuePhotoUrl = null, inline = false, classic = false) {
-  if(slug==='joyeuses-fetes'&&isPrivate)c={...c,decorHeading:c.decorHeading??'',festiveMoments:true};
+  if(slug==='joyeuses-fetes'&&isPrivate)c={...c,decorHeading:c.decorHeading??'',festiveMoments:true,immersiveEdition:true};
   return c.title ? previewBody(await renderDesign(slug,{...c,photoUrl,venuePhotoUrl,cinemaOpen:inline},classic),isPrivate) : blankPreview;
 }
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-guide-avant-noel"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<script defer src="/assets/mys-selfserve.js?v=20261204-noel-compose"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -169,7 +169,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       <button type="button" class="mys-guide-finish" data-mys-guide-finish hidden>Terminer et découvrir ma carte</button>
       <div class="mys-guide-reveal" data-mys-guide-reveal hidden>
         <p class="mys-guide-kicker">UNE ENVELOPPE POUR VOUS</p><p>Votre carte est prête à être découverte.</p>
-        <a class="button button--pink" href="${path}/apercu" data-mys-open-full>Découvrir ma carte</a>
+        <a class="button button--pink" href="${path}/apercu" data-mys-guide-compose>Composer et découvrir ma carte</a>
         <span>Aperçu gratuit, aucun paiement à cette étape.</span>
       </div>
       ${mode==='openai'?'<p class="mys-guide-note">Guide facultatif. En choisissant « Envoyer au guide », vos textes sont traités par OpenAI pour vous proposer une formulation. Vos photos ne lui sont pas envoyées. <a href="/confidentialite.html#guide-ia">En savoir plus</a>.</p>':''}
@@ -458,7 +458,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       const created=await one(tx,`insert into orders(customer_id,product_id,product_name,category,amount,buyer_email,client_name,source,
         terms_version,terms_accepted_at,checkout_key,publication_months) values($1,$2,$3,$4,$5,$6,$7,'checkout',$8,now(),$9,$10) returning *`,
         [customer.id,t.product,t.name,t.category,t.amount,email,d.contents.signature||email,config.termsVersion,randomUUID(),months]);
-      const design = d.template==='joyeuses-fetes'&&!classicFor(req) ? {designVersion:'cinema',decorHeading:d.contents.decorHeading??'',festiveMoments:true} : {};
+      const design = d.template==='joyeuses-fetes'&&!classicFor(req) ? {designVersion:'cinema',decorHeading:d.contents.decorHeading??'',festiveMoments:true,immersiveEdition:true} : {};
       await tx.query(`insert into selfserve_purchases(order_id,draft_id,snapshot,template,photo,venue_photo)
         select $1,id,contents || $3::jsonb,template,photo,venue_photo from selfserve_drafts where id=$2`,[created.id,d.id,JSON.stringify(design)]);
       await tx.query('update selfserve_drafts set current_order_id=$2,claim_email=null,updated_at=now() where id=$1',[d.id,created.id]);

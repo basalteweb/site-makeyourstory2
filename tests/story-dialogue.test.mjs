@@ -99,3 +99,28 @@ test('avant Noël, un plan ne devient pas un souvenir ; un vrai souvenir reste r
  const after=await storyTurn(storyTurnInput({step:'family',message:memory},{}),{env,fetchImpl:fetchWith(memory)});
  assert.equal(after.patch.familyStory,memory);
 });
+test('le mot des lutins vise les lecteurs, pas les enfants de l’auteur',async()=>{
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test-model'};
+ const fetchImpl=async()=>assert.fail('Un mot standard ne doit pas transmettre les détails de la famille');
+ const state={familyStory:'Nous avons décoré le sapin avec Clara et Léo, nos enfants.',audience:'ma famille'};
+ const result=await storyTurn(storyTurnInput({step:'letters',message:'Oui un mot des lutins à destination des enfants'},state),{env,fetchImpl});
+ assert.match(result.patch.elvesNote,/Psst, les enfants ! Ici les lutins/);
+ assert.match(result.patch.elvesNote,/on plaide non coupables/);
+ assert.doesNotMatch(result.patch.elvesNote,/Clara|Léo|vos deux enfants|ont entendu parler/);
+ assert.equal((await storyTurn(storyTurnInput({step:'letters',message:'Pas de lutins'},state),{env,fetchImpl})).patch.elvesNote,undefined);
+});
+test('la composition finale reçoit ensemble les deux détails mais ne touche pas au courrier ni à la signature',async()=>{
+ const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'test-model'};
+ const current={title:'Joyeuses fêtes',message:'Bonnes fêtes !',familyStory:'Nous allons garder l’étoile pour Mamie.',decorStory:'Nous avons vu les lumières sur la place.',signature:'Texte manuel',elvesNote:'Lettre à ne pas envoyer au modèle'};
+ const fetchImpl=async(_,req)=>{
+   const body=JSON.parse(req.body);
+   assert.match(body.instructions,/relie les détails validés à un fil rouge/);
+   assert.match(body.input,/étoile pour Mamie/);
+   assert.match(body.input,/lumières sur la place/);
+   assert.doesNotMatch(body.input,/Texte manuel|ne pas envoyer/);
+   assert.deepEqual(body.text.format.schema.properties.patch.required,['title','message','familyStory']);
+   return {ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({patch:{title:'D’une étoile à l’autre',message:'Entre les lumières de la place et l’étoile qu’on garde pour Mamie, décembre nous rapproche.',familyStory:'Nous avons posé l’étoile.',elvesNote:'Modification interdite'}})}]}]})};
+ };
+ const result=await storyTurn(storyTurnInput({step:'finale',message:'Composer la carte',eligible:['title','message','familyStory','elvesNote','signature']},current),{env,fetchImpl});
+ assert.deepEqual(result.patch,{title:'D’une étoile à l’autre',message:'Entre les lumières de la place et l’étoile qu’on garde pour Mamie, décembre nous rapproche.'});
+});

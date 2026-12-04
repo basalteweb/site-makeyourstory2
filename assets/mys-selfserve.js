@@ -295,6 +295,7 @@ if(storyGuide&&form){
   const photoTools=storyGuide.querySelector('[data-mys-guide-photo-tools]');
   const choices=storyGuide.querySelector('[data-mys-guide-choices]');
   const history=[];
+  const guidedWrites=new Map();
   let busy=false,closed=false;
   if(['familyStory','decorStory'].some(name=>form.elements.namedItem(name)?.value.trim()))finish.hidden=false;
   const message=(role,text)=>{
@@ -311,11 +312,49 @@ if(storyGuide&&form){
     reveal.querySelector('a').focus({preventScroll:true});
     reveal.scrollIntoView({block:'nearest'});
   };
+  const composeLink=reveal.querySelector('[data-mys-guide-compose]');
+  async function composeCard(){
+    if(busy)return;
+    busy=true;
+    const label=composeLink.textContent;
+    composeLink.textContent='Je compose votre carte…';
+    composeLink.setAttribute('aria-busy','true');
+    try{
+      if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
+      const eligible=[...guidedWrites.entries()].filter(([key,value])=>form.elements.namedItem(key)?.value===value)
+        .map(([key])=>key).filter(key=>['title','message','familyHeading','familyStory','decorHeading','decorStory'].includes(key));
+      const title=form.elements.namedItem('title');
+      if(title?.value==='Joyeuses fêtes'&&eligible.some(k=>k==='familyStory'||k==='decorStory')&&!eligible.includes('title'))eligible.push('title');
+      if(eligible.some(k=>k==='familyStory'||k==='decorStory')){
+        const before=new Map(eligible.map(key=>[key,form.elements.namedItem(key)?.value]));
+        try{
+          const answer=await fetch(storyGuide.dataset.turnEndpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Studio':'1'},
+            body:JSON.stringify({step:'finale',message:'Composer la carte',eligible,history:history.filter(item=>item.role==='user'&&item.step!=='letters').slice(-6)})});
+          const result=answer.ok?await answer.json():null;
+          for(const [key,value] of Object.entries(result?.patch||{})){
+            const field=form.elements.namedItem(key);
+            if(!before.has(key)||!field||field.value!==before.get(key)||typeof value!=='string')continue;
+            field.value=value;
+            field.dispatchEvent(new Event('input',{bubbles:true}));
+          }
+        }catch{/* Still present the saved card if the writing pass is unavailable. */}
+      }
+      if(!(await flushDraftChanges()))throw new Error('Brouillon non enregistré');
+      window.location.assign(composeLink.href);
+    }catch{
+      guideStatus.textContent='Le brouillon n’a pas pu être enregistré. Réessayez sans quitter la page.';
+    }finally{
+      busy=false;
+      composeLink.textContent=label;
+      composeLink.removeAttribute('aria-busy');
+    }
+  }
+  composeLink.addEventListener('click',event=>{event.preventDefault();void composeCard();});
   finish.addEventListener('click',()=>{
     if(busy)return;
     if(promptBox.value.trim()){guideStatus.textContent='Envoyez votre dernier message, ou effacez-le, avant de terminer.';promptBox.focus();return;}
     complete();
-    reveal.querySelector('a').click();
+    void composeCard();
   });
   function showChoices(needsDetail=false){
     const list=JSON.parse(step.selectedOptions[0]?.dataset.choices||'[]');
@@ -365,15 +404,15 @@ if(storyGuide&&form){
         if(control.value!==value){
           control.value=value;
           control.dispatchEvent(new Event('input',{bubbles:true}));
-          if(key!=='audience')changed++;
+          if(key!=='audience'){changed++;guidedWrites.set(key,value);}
         }
       }
       if(changed)finish.hidden=false;
       if(protectedEdits)guideStatus.textContent='Vos retouches en cours ont été conservées.';
-      history.push({role:'user',text},{role:'assistant',text:data.reply});
+      history.push({role:'user',text,step:selected},{role:'assistant',text:data.reply});
       if(Array.from(step.options).some(o=>o.value===data.next))step.value=data.next;
       if(!skip&&promptBox.value.trim()===text.trim())promptBox.value='';
-      if(data.next==='review')complete();
+      if(data.next==='review'){message('assistant',data.reply);complete();}
       else {
         message('assistant',data.reply);
         if(data.patch?.familyStory||data.patch?.decorStory||/\bphotos?\b/i.test(data.reply))photoTools.open=true;

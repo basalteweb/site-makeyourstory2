@@ -58,10 +58,10 @@ export function renderFetes(contents = {}) {
   const date = isoDate && Number.isFinite(isoDate.valueOf())
     ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' }).format(isoDate)
     : contents.date;
-  return `<article class="mf-card${firstChapter ? ' mf-story-card' : ''}" aria-label="Carte de fêtes">
+  return `<article class="mf-card${contents.immersiveEdition?' mf-immersive-edition':''}${firstChapter ? ' mf-story-card' : ''}" aria-label="Carte de fêtes">
     <details class="mf-cinema"${contents.cinemaOpen?' open':''}>${cinemaEnvelope(title)}
     <div class="mf-cinema-content">
-    <div class="mf-hero mf-cinema-shot${photo?' mf-cinema-shot--photo':''}">
+    <div class="mf-hero mf-cinema-shot${photo?' mf-cinema-shot--photo':' mf-cinema-shot--illustrated'}">
       ${photo?`<img class="mf-cinema-photo" src="${e(photo)}" alt="${e(contents.photoAlt||'Photo de vos proches')}" data-mys-label="Photographie principale" decoding="async">`:''}
       <div class="mf-frame" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       <div class="mf-nightlights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>

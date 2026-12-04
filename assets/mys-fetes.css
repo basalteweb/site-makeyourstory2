@@ -164,3 +164,47 @@
  @keyframes mf-film-in{from{opacity:.42;transform:scale(1.045)}to{opacity:1;transform:scale(1)}}
 }
 @media(prefers-reduced-motion:reduce){.mf-envelope{transition:none}}
+
+/* New cards: treat the no-photo cover as a scene, not an empty screen. */
+.mf-immersive-edition .mf-cinema-shot--illustrated{
+  min-height:clamp(470px,74svh,690px);
+  display:grid;place-items:center start;
+  background:
+    linear-gradient(90deg,#0b1713 0%,#0b1713ed 25%,#101a14a8 52%,#12191228 86%),
+    url("/assets/mys-fetes-demo-decor.webp") 84% center/cover no-repeat,#101d16;
+}
+.mf-immersive-edition .mf-cinema-shot--illustrated .mf-copy{
+  width:min(93%,540px);margin:0;text-align:left;text-shadow:0 2px 18px #09110e;
+}
+.mf-immersive-edition .mf-cinema-shot--illustrated .mf-title{
+  font-size:clamp(43px,8cqw,97px);text-wrap:balance;
+}
+.mf-immersive-edition .mf-cinema-shot--illustrated :is(.mf-message,.mf-signature,.mf-open,.mf-rule,.mf-seal){margin-inline:0}
+.mf-immersive-edition .mf-cinema-shot--illustrated .mf-nightlights{opacity:.9}
+.mf-immersive-edition .mf-memory:not(.mf-memory--has-photo){
+  min-height:0;
+  padding-block:clamp(40px,7cqw,78px);
+  background:radial-gradient(ellipse at 86% 13%,#9f79372d,transparent 58%),linear-gradient(115deg,#182a20,#101d17 77%);
+  border-block-start:1px solid #e6c58e3a;
+}
+.mf-immersive-edition .mf-memory--decor:not(.mf-memory--has-photo){
+  background:radial-gradient(ellipse at 15% 13%,#a56d472d,transparent 58%),linear-gradient(65deg,#18271e,#172a23 77%);
+}
+.mf-immersive-edition .mf-memory:not(.mf-memory--has-photo) .mf-memory-copy::before{
+  content:"✦";display:block;width:fit-content;margin:0 auto 15px;color:#edcd8c;font-size:19px;
+}
+.mf-immersive-edition .mf-memory:not(.mf-memory--has-photo) .mf-memory-copy{border-inline:1px solid #b88e514b;padding-inline:clamp(15px,4cqw,45px);max-width:660px}
+@container(max-width:650px){
+  .mf-immersive-edition .mf-cinema-shot--illustrated{
+    place-items:end center;
+    min-height:0;padding:clamp(200px,57cqw,290px) clamp(20px,7cqw,40px) 42px;
+    background:
+      linear-gradient(180deg,#0c161619 5%,#101b1480 31%,#101e17 70%),
+      url("/assets/mys-fetes-demo-decor.webp") 70% top/auto 75% no-repeat,#101e17;
+  }
+  .mf-immersive-edition .mf-cinema-shot--illustrated .mf-copy{width:100%;text-align:center}
+  .mf-immersive-edition .mf-cinema-shot--illustrated :is(.mf-message,.mf-signature,.mf-open,.mf-rule,.mf-seal){margin-inline:auto}
+}
+@media(prefers-reduced-motion:no-preference){
+  .mf-immersive-edition .mf-cinema-shot--illustrated .mf-nightlights i{animation:mf-shimmer 3.2s var(--t) ease-in-out 2 alternate both}
+}
