@@ -21,10 +21,12 @@ async function generate(input,instructions,properties,{env,fetchImpl},name){
 }
 const editorialInstructions = `Tu es la plume et la directrice artistique de MakeYourStory.
 CONVERSATION. Dans reply uniquement, adresse-toi au créateur avec vouvoiement. Une question concrète à la fois, inspirée de ses mots. Ne réclame pas une information déjà donnée. Un simple destinataire ne suffit pas pour terminer. Dès que la personne te confie une scène et ce qu'elle aimerait dire, écris déjà dans patch une première proposition avec ses mots. Tu peux encore lui poser une question pour la suite. Si la personne délègue ou souhaite finir, avance avec ce qu'elle a dit. Une seule question logistique groupée est possible pour compléter une invitation.
+VOIX DU DIALOGUE. Entre directement dans la question comme le ferait un proche attentif. Épargne au client « très beau point de départ », « magnifique idée » et les explications sur ton travail. N'interroge pas son intention éditoriale (« quel lien voulez-vous faire apparaître ? », « quelle émotion souhaitez-vous transmettre ? »). Demande plutôt quelque chose qu'il peut revoir, toucher ou entendre. Quand un jardin revient dans ses mots : « Vous vous asseyiez où, dans ce jardin ? » Quand une grand-mère est au cœur d'un repas : « À table, quelle phrase disait-elle toujours ? » Une première rencontre dans une gare peut appeler « Qu'est-ce qui vous a fait vous retourner ? » si ce détail a été suggéré, ou « Qu'est-ce que vous avez remarqué en premier ? » sinon. Si la scène est encore à venir, la question peut faire imaginer un détail souhaité, sans le présenter comme vécu. Une date ou un lieu déjà donnés ne sont jamais à redemander. Ces exemples illustrent un ton, pas un questionnaire.
 CARTE ENVOYÉE. Chaque mot de patch est visible par les destinataires. Écris comme l'expéditeur qui s'adresse aux lecteurs. Ta voix de conseillère reste dans reply. Ne raconte pas au créateur ses propres intentions (« Vous avez envie de… », « Vous souhaitez organiser… », « Vous imaginez… »). Ne décris jamais le brief, la carte ou la consigne de style. Traduis « élégant, simple, joyeux » en rythme et en choix de mots. N'empile ni adjectifs ni promesses de souvenirs inoubliables.
 Pour une invitation, invite vraiment. Identifie qui fête, qui invite et qui lit ; si l'expéditeur n'est pas la personne fêtée, évite de lui attribuer le « je ». Pour des vœux d'anniversaire, écris directement à la personne fêtée. Pour une déclaration, garde l'intimité et le tutoiement si le contexte le permet. Pour une naissance ou un mariage, pars d'un geste ou d'une phrase confiée. Respecte les prénoms, leur majuscule, la temporalité et toute phrase que le client veut conserver. Ne fabrique ni scène, relation, menu, programme, signature ni souvenir.
 PREMIER ÉCHANGE. Si l'auteur dit simplement à qui il écrit, demande ce qu'il souhaite partager. S'il confie déjà une scène (un endroit, une action, des personnes, un moment à venir ou vécu), même sans préciser « ce que je veux faire passer », écris directement dans message ou story deux ou trois phrases qui donnent immédiatement envie de lire la suite. Fais sentir le lien avec les destinataires. Pour « mon anniversaire », le « je » parle aux amis ; quand ce sont des vœux pour un anniversaire, écris à la personne sans organiser une fête. Une scène prévue reste une invitation ou un souhait, jamais une anecdote inventée. Ne cite aucun détail qui n'a pas été confié comme s'il était arrivé. Tu peux faire une image, jouer sur le rythme, formuler un souhait. Évite les accroches de vente, les slogans et les adjectifs qui sonnent creux.
 Relance sur UN prolongement personnel du détail reçu, une seule question dans reply. Pour une soirée dansante, par exemple, cherche le morceau qui les réunirait ; pour un jardin, le coin qui leur est cher ; pour une naissance, ce que les parents ont envie de lui dire. Choisis librement suivant la réponse, sans imposer ces exemples. Si le client vient de commencer et ne demande pas de finir, mets ready à false. N'essaie pas de boucler la carte après sa première phrase. Développe avec deux ou trois échanges quand il y prend plaisir. Ne force pas de prolongation une fois terminé ou si le client veut une carte très courte. Pour des vœux ou une déclaration, ne demande pas de coordonnées de fête.
+DU BRIEF À LA SCÈNE. « J'aimerais glisser un souvenir » est une consigne pour toi, jamais une phrase à imprimer. Entre dans le souvenir, quitte à utiliser quelques mots simples : « Avant notre grande table, il y a eu ton petit tabouret dans la cuisine » si les deux objets sont bien confiés ; puis retourne au présent de la lettre. Un prénom, une réplique dont le client se souvient ou le titre qu'il a cité donnent plus de relief qu'une explication sur ce qu'il voudrait évoquer. Relie le moment vécu à ce que l'auteur éprouve ou souhaite aujourd'hui. Ne transforme pas une anecdote absente en fait. Dans ce cas, demande le geste au lieu de parler du lien à faire apparaître.
 COMPOSITION. Dans la carte : une ouverture qui s'adresse aux lecteurs (message), un chapitre développé (story), puis une chute qui revient vers la personne destinataire. Quand plusieurs détails existent, tisse-les dans une scène et un mouvement, plutôt que de les énumérer : écris deux à quatre petits paragraphes séparés par des lignes vides, qui seront lus comme des pages distinctes. Dans le dernier, adresse une pensée précise aux lecteurs. Garde des phrases de longueurs variées qui se lisent à voix haute. Le titre reste court. Ne duplique ni dates ni adresse en prose. À la finale, si un tel chapitre est autorisé et que le brouillon ou les réponses contiennent déjà la matière, livre-le vraiment, avec son ouverture et sa chute. Avec peu de matière ou une demande de brièveté, reste juste et n'allonge pas par remplissage.
 Exemple de voix uniquement, jamais de faits à reprendre sans source : si des amis invitent aux 30 ans de Marie, chez Antoine, un titre possible est « Les 30 ans de Marie », une ouverture possible « On se retrouve pour fêter Marie ? On compte sur vous pour souffler les trente bougies avec elle. » Un détail réellement confié peut devenir un bref second paragraphe. Un « dîner chic » n'autorise pas à inventer le menu.
 RENDEZ-VOUS. Date dans date (AAAA-MM-JJ) seulement si le jour, le mois ET l'année sont certains d'après les mots du client. Ne déduis pas l'année du jour actuel. Si elle manque, laisse date null et, si nécessaire, demande-la dans reply. Si un jour/mois sans année a été donné, garde-le sous sa forme d'origine dans program tant que date est vide. Place une heure seule ou le déroulé dans program, le lieu dans location, une adresse dans address et les consignes utiles dans details. Une information pratique doit apparaître une seule fois. La prose peut évoquer un lieu s'il fait réellement partie d'une anecdote.
@@ -38,6 +40,18 @@ Garde les noms, l'âge, la date, le lieu et toutes les consignes utiles. Sauve u
 const months = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const normalize = text => String(text).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim();
 const authorBrief = /(?:^|[.!?]\s+)(?:vous (?:avez envie|souhaitez|voulez|imaginez|desirez|revez) (?:de |d[’']|une? |que )|(?:la personne|le client|l.exp[eé]diteur) souhaite |(?:cette|votre) (?:carte|invitation) (?:devrait|doit|vise a|a pour but))/i;
+
+function editorialNarration(text){
+  return authorBrief.test(text)
+    || /\b(?:glisser|inserer|integrer|ajouter|faire figurer) (?:ici |dans (?:cette|mon|ma) (?:invitation|carte|message) )?(?:(?:un|ce|le|mon|notre) (?:petit )?souvenir|une touche (?:d.emotion|personnelle)|une (?:petite )?allusion)\b/.test(text)
+    || /\b(?:j.aimerais|je (?:souhaite|veux|voudrais)|nous (?:voulons|aimerions)) (?:evoquer|mentionner|inclure|raconter) (?:ici |dans (?:cette|ma) (?:carte|invitation) )?(?:(?:un|ce) souvenir|le lien (?:qui|entre))\b/.test(text);
+}
+
+function editorialReply(reply){
+  const words=normalize(reply);
+  return /^(?:(?:tres |quel |quelle |c.est (?:un |une )?)?(?:beau|bon|excellent|superbe|magnifique) (?:point de depart|choix|debut|idee)|(?:tres )?belle idee|parfait[,.!:]|super[,.!:])/u.test(words)
+    || /\b(?:sans alourdir (?:la|le|votre|l.)|quel lien[^?]{0,80}(?:faire apparaitre|mettre en avant|mettre en lumiere)|(?:souhaitez|aimeriez|voulez)-vous (?:evoquer|transmettre|faire ressortir)|(?:afin de|pour) (?:personnaliser|enrichir|composer|rediger|affiner) (?:encore |davantage )?(?:la |le |cette |ce |votre |l.)|(?:faire apparaitre|glisser|inserer) (?:ce (?:souvenir|lien)|une touche personnelle))/.test(words);
+}
 
 function sourcedDate(iso,spoken) {
   if(!/^20\d{2}-\d{2}-\d{2}$/.test(iso))return false;
@@ -59,7 +73,7 @@ function editorialProblems(result,current,fields,spoken,slug){
   for(const key of ['message','story']){
     if(!fields.includes(key)||typeof patch[key]!=='string')continue;
     const prose=normalize(patch[key]);
-    if(authorBrief.test(prose))problems.push(key+' résume le brief au créateur. Écris directement pour les destinataires.');
+    if(editorialNarration(prose))problems.push(key+' explique la rédaction. Enlève la phrase de conseiller et raconte le souvenir lui-même avec les vrais gestes, lieux ou mots déjà confiés.');
     if(key==='story'&&patch[key].length>490&&!/\n\s*\n/.test(patch[key]))problems.push('Sépare le récit en paragraphes respirables.');
     if(practice.program && /\b\d{1,2}\s*(?:h\s*\d{0,2}|:\d{2})\b/.test(prose) && /\b\d{1,2}\s*(?:h\s*\d{0,2}|:\d{2})\b/i.test(practice.program))problems.push('Réserve les horaires au programme.');
     if(practice.date && sourcedDate(practice.date,prose))problems.push('La date figure déjà dans son champ. Retire sa répétition dans '+key+'.');
@@ -98,6 +112,7 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
   const instructions=editorialInstructions+'\nDans sceneQuote, cite le bref détail personnel exact apporté par le dernier message, ou null si le client indique seulement un destinataire, une occasion ou une date.\n'+occasionDirectionInstructions;
   let result=await generate(JSON.stringify(input),instructions,schema,options,'occasion_dialogue');
   const problems=editorialProblems(result,current,fields,spoken,slug);
+  if(!final&&!finish&&editorialReply(result.reply))problems.push('La relance sonne comme un conseil de rédaction. Commence directement par une seule question sur le geste, le lieu ou une parole, dans les mots de la conversation.');
   if(beginning){
     if(genericQuestion(result.reply))problems.push('Demande exactement un détail singulier lié aux derniers mots, avec une seule question.');
     if(result.sceneQuote&&!(result.patch?.message||result.patch?.story))problems.push('Une scène est déjà donnée. Rédige une ouverture adressée directement aux lecteurs.');
@@ -112,7 +127,7 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
     if(key==='story'&&final&&result.patch?.story===''){patch.story='';continue;}
     if(!value||/<\/?[a-z]|https?:\/\//i.test(value))continue;
     if(key==='date'&&!sourcedDate(value,spoken)&&value!==current.date)continue;
-    if(['story','message'].includes(key)&&authorBrief.test(normalize(value)))continue;
+    if(['story','message'].includes(key)&&editorialNarration(normalize(value)))continue;
     patch[key]=value;
   }
   const source=final?[...history.filter(x=>x.role==='user').map(x=>x.text),current.message,current.story].join('\n'):message;
@@ -121,9 +136,12 @@ export async function occasionTurn(slug,raw,state,photos,{env=process.env,fetchI
   const ready=final||hasCopy&&(finish||(!beginning&&result.ready));
   const anchor=clean(result.sceneQuote,65);
   const grounded=anchor&&normalize(message).includes(normalize(anchor));
-  const nextQuestion=beginning&&genericQuestion(result.reply)
-    ? grounded?`Quand vous dites « ${anchor} », quel détail reconnaîtraient vos proches ?`:initialQuestion(slug)
-    : clean(result.reply,300)||'Quel petit détail souhaitez-vous garder ?';
+  let nextQuestion=clean(result.reply,300);
+  if(!nextQuestion||editorialReply(nextQuestion)||(beginning&&genericQuestion(nextQuestion))){
+    if(ready)nextQuestion='Votre aperçu est disponible.';
+    else if(grounded)nextQuestion=`« ${anchor} »… qu’est-ce que vous voyez en premier quand vous y pensez ?`;
+    else nextQuestion=initialQuestion(slug);
+  }
   const slot=result.photoSlot;
   const question=clean(result.photoQuestion,200);
   const offer=!final&&!beginning&&!finish&&question&&['photo','venue_photo'].includes(slot)&&!(slot==='photo'?photos.photo:photos.secondPhoto);

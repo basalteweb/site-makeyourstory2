@@ -15,17 +15,17 @@ async function request(path,body,studio=false){
 assert.equal(process.env.APP_MODE,'test');assert.equal(process.env.CHECKOUT_ENABLED,'false');
 const testStories={
   confettis:{
-    opening:'J’invite mes amis pour mes trente ans en boîte de nuit, au club Orion. Une boule à facettes tourne au-dessus de la piste. Je voudrais aussi glisser un souvenir de ma sœur dans cette invitation ; aidez-moi à le raconter.',
+    opening:'Je fête mes trente ans en boîte de nuit au club Orion avec mes amis. Ma sœur vient aussi, c’est elle qui m’a appris à danser.',
     follow:'Ma sœur m’a appris à danser dans notre cuisine. Elle lançait toujours la chanson « Minuit sur Mars ». Je tiens à garder ce titre dans le texte. Écrivez maintenant l’invitation pour le 22 mai 2027, à 19 h au club Orion.',
     firstDetail:/Orion/i,secondDetail:/Minuit sur Mars/i
   },
   'premiers-jours':{
-    opening:'Pour annoncer à la famille la naissance de Lison, racontez comment son frère lui a offert un petit bateau de papier. Je veux une lumière de lune sur cette carte.',
+    opening:'Notre petite Lison est née. Son frère lui a plié un bateau en papier, il voulait le poser à côté du berceau. On aimerait annoncer la nouvelle à la famille.',
     follow:'Nous gardons ce bateau pour Lison. Écrivez notre annonce avec son prénom et cette petite embarcation.',
     firstDetail:/Lison/i,secondDetail:/bateau|papier|barque|embarcation|voilier/i
   },
   eternite:{
-    opening:'Nous sommes Noé et Lila. Pour notre faire-part, racontez que Noé a demandé Lila en mariage dans la roseraie de Belrive. Nous aimerions une ambiance de jardin à l’aube.',
+    opening:'Nous sommes Noé et Lila et nous nous marions. C’est dans la roseraie de Belrive que Noé a fait sa demande, tôt le matin. On aimerait raconter ça à nos invités.',
     follow:'Nous invitons nos proches le 18 septembre 2027. Nous voulons garder le nom de Belrive dans l’invitation. Écrivez-la maintenant.',
     firstDetail:/Belrive/i,secondDetail:/Noé|Noe|Lila|rose|jardin/i
   },
@@ -63,6 +63,8 @@ async function storyRoundTrip(draft,editor,slug,scenario){
   const first=await turn('opening',scenario.opening);
   if(slug==='confettis'){
     assert.equal(first.next,'detail','L’auteur veut encore confier son souvenir');
+    assert.ok(first.patch.message||first.patch.story,'La première scène doit déjà produire un passage de carte');
+    assert.doesNotMatch(first.reply,/très beau point de départ|sans alourdir|faire apparaître|quel lien précis/i);
     console.log('ANNIVERSAIRE_RELANCE_FICTIVE',JSON.stringify(first.reply));
   }
   if(first.next!=='review'||(!state.get('message')&&!state.get('story'))){
@@ -77,7 +79,7 @@ async function storyRoundTrip(draft,editor,slug,scenario){
   const copy=visibleText(article);
   assert.match(copy,scenario.firstDetail,slug+' : le premier fait n’est pas repris');
   assert.match(copy,scenario.secondDetail,slug+' : le détail personnel est absent');
-  assert.doesNotMatch(copy,/vous avez envie d.une fête|le client souhaite|le créateur souhaite/i);
+  assert.doesNotMatch(copy,/vous avez envie d.une fête|le client souhaite|le créateur souhaite|glisser (?:un|ce) souvenir dans (?:mon|cette|l[’'])invitation/i);
   let customDirection=false;
   for(const [field,prefix] of [['artScene','art-scene-'],['artLight','art-light-']]){
     const value=state.get(field);

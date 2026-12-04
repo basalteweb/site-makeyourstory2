@@ -106,3 +106,22 @@ test('les premières scènes de toutes les collections gardent le dialogue ouver
   const done=await occasionTurn('confettis',{step:'opening',message:'Je souhaite un joyeux anniversaire à ma sœur. Compose ma carte.'},{},{},{env,fetchImpl:fake({ready:false,patch:{message:'Joyeux anniversaire, ma sœur !'}})});
   assert.equal(done.next,'review');
 });
+test('le guide quitte le commentaire de rédaction pour écrire et demander le détail vécu',async()=>{
+  const text='Mon père me lisait le même album tous les soirs. Je voudrais glisser un souvenir de ces lectures pour notre faire-part.';
+  const story='Ce livre, je le connaissais par cœur. Ce que j’avais envie de réentendre, c’était mon père qui le lisait.';
+  const question='Est-ce qu’une phrase de cet album vous revient encore ?';
+  const attempts=[
+    {reply:'Très beau point de départ. Quel lien voulez-vous faire apparaître entre ce livre et votre enfant ?',patch:{story:'Dans ce faire-part, j’aimerais glisser un souvenir de ces lectures.'}},
+    {reply:question,ready:false,patch:{story}}
+  ];
+  const result=await occasionTurn('premiers-jours',{step:'detail',message:text},{},{},{env,fetchImpl:(...args)=>fake(attempts.shift(),b=>{
+    if(!attempts.length){assert.match(b.input,/relance sonne comme/);assert.match(b.input,/raconte le souvenir lui-même/);}
+  })(...args)});
+  assert.equal(attempts.length,0);assert.equal(result.reply,question);assert.equal(result.patch.story,story);
+});
+test('les souhaits naturels dans le récit et les questions concrètes restent possibles',async()=>{
+  const story='Je veux glisser ma main dans la tienne quand nous sortirons.';const reply='Où aimeriez-vous retrouver vos proches ensuite ?';
+  let calls=0;
+  const r=await occasionTurn('eternite',{step:'detail',message:'Je veux lui prendre la main.'},{},{},{env,fetchImpl:(...args)=>{calls++;return fake({reply,ready:false,patch:{story}})(...args);}});
+  assert.equal(calls,1);assert.equal(r.patch.story,story);assert.equal(r.reply,reply);
+});
