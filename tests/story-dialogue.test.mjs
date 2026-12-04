@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cleanWinterNotes,storyMode,storyTurn as composeTurn,storyTurnInput} from '../server/story-dialogue.mjs';
-const storyTurn=(data,options)=>composeTurn(data,{reviewFidelity:async()=>({}),...options});
+const storyTurn=(data,options)=>composeTurn(data,{reviewFidelity:async()=>({}),chooseScene:null,...options});
 const demo={MYS_DIALOGUE_TRANSCRIPTION:'demo'};
 test('mode démo : deux souvenirs distincts, reprise libre du second sans toucher au premier',async()=>{
   assert.equal(storyMode({}),null);
@@ -722,4 +722,21 @@ test('le nombre des personnes qui racontent peut figurer au chapitre sans compte
   const model=christmasModel([{patch:{familyStory:revised}}]);
   const result=await storyTurn(storyTurnInput({step:'family',message:source},{audience:'mes amis'}),model);
   assert.equal(model.calls,1);assert.equal(result.patch.familyStory,revised);
+});
+
+test('la reprise par variantes reste fondée sur le témoignage si la première composition est indisponible',async()=>{
+  const source='Pour la première fois cet hiver, nous avons plié ensemble le plan du quartier sur la table.';
+  const chapter='Il tient sur un coin de table, notre quartier. Cet hiver, pour la première fois, nous en avons plié le plan ensemble.';
+  const state={audience:'mes amis',familyStory:source,winterOriginals:{familyStory:[source]}};
+  const turn=storyTurnInput({step:'finale',message:'Composer la carte',eligible:['message','familyStory','ending']},state);
+  let choices=0;
+  const result=await storyTurn(turn,{
+    env:{MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'fixture'},
+    fetchImpl:async()=>{throw new Error('test réseau');},
+    chooseScene:async(material,{accept})=>{choices++;assert.equal(material.source,source);assert.equal(accept(source),false);assert.equal(accept(chapter),true);return chapter;}
+  });
+  assert.equal(choices,1);
+  assert.equal(result.patch.familyStory,chapter);
+  assert.match(result.patch.message,/amis/);
+  assert.ok(!result.compositionPending);
 });

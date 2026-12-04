@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {hasDraftRewriteText,proposeDraftRewrite as rewrite} from '../server/occasion-rewrite.mjs';
-const proposeDraftRewrite=(slug,state,options)=>rewrite(slug,state,{reviewFidelity:async()=>({}),...options});
+const proposeDraftRewrite=(slug,state,options)=>rewrite(slug,state,{reviewFidelity:async()=>({}),chooseScene:null,...options});
 
 const env={MYS_DIALOGUE_TRANSCRIPTION:'openai',MYS_DIALOGUE_OPENAI_KEY:'fixture',MYS_DIALOGUE_MODEL:'fixture'};
 const withPatch=patch=>({env,fetchImpl:async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:JSON.stringify({reply:'',next:'review',ready:true,patch})}]}]})})});

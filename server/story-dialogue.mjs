@@ -1,5 +1,6 @@
 import { assert } from './common.mjs';
 import { reviewChristmasFidelity } from './christmas-fidelity.mjs';
+import { chooseChristmasScene } from './christmas-scene-choices.mjs';
 import { artDirection, artOptions, artFields } from './fetes-art.mjs';
 import { christmasPhotoDecisions, declinesChristmasPhoto, requestedChristmasPhoto, christmasSceneQuestion } from './christmas-photo-offer.mjs';
 
@@ -591,13 +592,45 @@ async function recoverWriting(data,first,allowed,issuesFor,options){
   const target=data.step==='decor'?'decorStory':chaptersAllowed.find(key=>final&&(data.deferredStories?.[key]||data.current[key]))||chaptersAllowed[0]||allowed[0];
   const notes=data.history.filter(item=>item.role==='user').map(item=>item.text);
   const sources=Object.fromEntries(chaptersAllowed.map(field=>[field,final||field===target?privateSource(data,field):data.deferredStories?.[field]||'']).filter(([,source])=>source));
-  let result=arrangeReadingPages(data,await reviewReadingPages(data,first,allowed,options),allowed);
+  let result;
+  let reviewFailed=false;
+  try{
+    assert(first,503,'La composition peut être réessayée.');
+    result=arrangeReadingPages(data,await reviewReadingPages(data,first,allowed,options),allowed);
+  }catch(error){
+    if(!options.chooseScene||!Object.keys(sources).length)throw error;
+    reviewFailed=true;
+    result={reply:first?.reply,next:first?.next,photoQuestion:first?.photoQuestion,direction:first?.direction,patch:{}};
+    if(allowed.includes('message')&&(final||!data.current.message))result.patch.message=greetingFor(data.current.audience);
+    if(final&&allowed.includes('ending'))result.patch.ending='Avec toute notre affection.';
+  }
   if((data.step==='family'||final&&!/nouvelle r[eé]daction/i.test(data.message))&&allowed.includes('message')&&!data.current.message&&!result.patch.message&&
      (result.patch.familyStory||result.patch.decorStory||Object.keys(data.deferredStories||{}).length)){
     result.patch.message=greetingFor(data.current.audience);
   }
   const issues=()=>issuesFor(result);
   const fieldsFor=problems=>[...new Set(problems.map(p=>allowed.find(key=>p.startsWith(key+' '))||target).filter(Boolean))];
+  async function selectScene(chapter){
+    const source=sources[chapter];
+    if(!options.chooseScene||!source)return false;
+    const eligibleText=text=>{
+      if(typeof text!=='string'||!text.trim()||copiesClientSentence(source,text)||metaCopy(text)||/<\/?[a-z]|https?:\/\//i.test(text))return false;
+      if(mentionsFirstChristmas(text)&&!confirmedFirstChristmas(data))return false;
+      if(futurePlan(source)&&!alreadyHappened(source)&&alreadyHappened(text))return false;
+      const trial={...result,patch:{...result.patch,[chapter]:text}};
+      return !fieldsFor(issuesFor(trial)).includes(chapter);
+    };
+    const text=await options.chooseScene({source,audience:data.current.audience||'',limit:caps[chapter]},
+      {env:options.env,fetchImpl:options.fetchImpl,accept:eligibleText});
+    if(!text||!eligibleText(text))return false;
+    result.patch[chapter]=text;
+    return true;
+  }
+  if(reviewFailed){
+    for(const chapter of Object.keys(sources)){
+      assert(await selectScene(chapter),503,'Vos mots sont conservés. Le guide peut reprendre la rédaction.');
+    }
+  }
   function diagnostic(stage,problems){
     if(options.env.APP_MODE!=='test'||!problems.length)return;
     const fields=fieldsFor(problems);
@@ -626,6 +659,11 @@ async function recoverWriting(data,first,allowed,issuesFor,options){
   let problems=issues();
   if(!problems.length)return result;
   diagnostic('first',problems);
+  for(const field of fieldsFor(problems)){
+    if(chaptersAllowed.includes(field))await selectScene(field);
+  }
+  problems=issues();
+  if(!problems.length)return result;
   await repair(fieldsFor(problems),problems);
   problems=issues();
   if(!problems.length)return result;
@@ -686,7 +724,7 @@ async function reviewReadingPages(data,proposal,allowed,{reviewFidelity,env,fetc
   return Object.keys(corrected).length?{...proposal,patch:{...proposal.patch,...corrected}}:proposal;
 }
 
-export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFidelity=reviewChristmasFidelity}={}){
+export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFidelity=reviewChristmasFidelity,chooseScene=chooseChristmasScene}={}){
   const mode=storyMode(env);
   assert(mode,404,'Le guide n’est pas disponible.');
   const mayMentionFirst=confirmedFirstChristmas(data);
@@ -712,13 +750,18 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFide
     let patch,recovered;
     try{
       const payload={...data,eligible};
-      const first=await openaiTurn(payload,{env,fetchImpl});
+      let first;
+      try{
+        first=await openaiTurn(payload,{env,fetchImpl});
+      }catch(error){
+        if(!chooseScene||!eligible.some(key=>['familyStory','decorStory'].includes(key)))throw error;
+      }
       const issuesFor=proposal=>{
         const safe=printable(proposal),issues=writingIssues(data,{patch:safe},eligible);
         for(const key of ['familyStory','decorStory'])if(eligible.includes(key)&&data.deferredStories?.[key]&&!safe[key])issues.push(key+' manque encore. Écris ici le souvenir conservé dans les sources privées.');
         return issues;
       };
-      recovered=await recoverWriting(payload,first,eligible,issuesFor,{env,fetchImpl,reviewFidelity});
+      recovered=await recoverWriting(payload,first,eligible,issuesFor,{env,fetchImpl,reviewFidelity,chooseScene});
       patch=printable(recovered);
     }catch{
       if(eligible.length)assert(false,503,'Vos mots sont enregistrés. La composition de votre carte peut être réessayée.');
@@ -743,7 +786,7 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFide
   if(alreadyTold.test(words)){
     if(saved)return ready('Je garde ce que vous avez déjà raconté. Vous pouvez découvrir votre carte.');
     const previous=data.history.findLast(item=>item.role==='user'&&item.text.split(/\s+/).length>=5&&!alreadyTold.test(plain(item.text))&&!confused.test(plain(item.text))&&!noMore.test(plain(item.text))&&!familyRecipient(item.text));
-    if(previous)return storyTurn({...data,step:'family',message:previous.text,history:[]},{env,fetchImpl,reviewFidelity});
+    if(previous)return storyTurn({...data,step:'family',message:previous.text,history:[]},{env,fetchImpl,reviewFidelity,chooseScene});
     return {mode,reply:'Vos réponses précédentes ne contiennent pas encore de texte pour la carte. Quel souvenir voulez-vous garder ?',patch:{},next:'family',needsDetail:true};
   }
   if(confused.test(words)){
@@ -805,7 +848,7 @@ export async function storyTurn(data,{env=process.env,fetchImpl=fetch,reviewFide
       return issues;
     };
     try{
-      proposed=await recoverWriting(data,proposed,allowed,issuesFor,{env,fetchImpl,reviewFidelity});
+      proposed=await recoverWriting(data,proposed,allowed,issuesFor,{env,fetchImpl,reviewFidelity,chooseScene});
     }catch(error){
       if(!memoryStep)throw error;
       const key=data.step==='family'?'familyStory':'decorStory';

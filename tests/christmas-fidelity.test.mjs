@@ -15,15 +15,21 @@ const inspect=(input,result,check)=>reviewChristmasFidelity(input,{env,fetchImpl
   return reply(result);
 }});
 
-test('requête indépendante à schéma strict et preuves limitées au témoignage',async()=>{
+test('requête indépendante à schéma strict et preuves limitées au témoignage',async t=>{
+  const timeout=AbortSignal.timeout.bind(AbortSignal);
+  const timeoutMock=t.mock.method(AbortSignal,'timeout',ms=>timeout(ms));
   const extra={artLayout:'privé',familyHeading:' ',photoUrl:'/privé/photo.webp'};
   const out=await inspect({...material,fields:{...fields,...extra}},{issues:[],patch:{title:'',familyStory:'',ending:''}},(body,url,request)=>{
     assert.equal(url,'https://api.openai.com/v1/responses');
     assert.equal(request.method,'POST');
     assert.equal(request.headers.Authorization,'Bearer '+env.MYS_DIALOGUE_OPENAI_KEY);
     assert.ok(request.signal instanceof AbortSignal);
+    assert.equal(timeoutMock.mock.calls[0].arguments[0],45000);
     assert.equal(body.model,env.MYS_DIALOGUE_MODEL);
     assert.equal(body.store,false);
+    assert.match(body.instructions,/point de vue/);
+    assert.match(body.instructions,/Change la construction/);
+    assert.match(body.instructions,/métaphore au conditionnel/);
     const format=body.text.format;
     assert.equal(format.name,'christmas_fidelity');
     assert.equal(format.type,'json_schema');assert.equal(format.strict,true);
@@ -90,6 +96,54 @@ test('les erreurs de transport, du fournisseur et de lecture ne révèlent aucun
   });
 });
 
+test('un écho fidèle hors des champs signalés permet de garder les corrections valides',async()=>{
+  const fixed='Dans notre calendrier, une case ouverte par Jules.';
+  const candidate={...fields,title:'Réveillon en famille'};
+  const result={issues:[{field:'familyStory',claim:'La pièce et la réaction ne figurent pas dans le témoignage.'}],
+    patch:{title:'  Re\u0301veillon  en famille ',familyStory:fixed,ending:null}};
+  const encoded=JSON.stringify(result);
+  const response={ok:true,json:async()=>({status:'completed',output:[{type:'message',content:[
+    {type:'output_text',text:encoded.slice(0,39)},{type:'output_text',text:encoded.slice(39)}
+  ]}]})};
+  assert.deepEqual(await reviewChristmasFidelity({...material,fields:candidate},{env,fetchImpl:async()=>response}),{familyStory:fixed});
+  const cosmetic={issues:[{field:'familyStory',claim:'Un détail inventé demeure.'}],patch:{familyStory:fields.familyStory.replaceAll(' ','  ')}};
+  await assert.rejects(inspect(material,cosmetic),{status:503});
+});
+
+test('la recette distingue les causes avec deux indicateurs et garde les contenus privés hors des traces',async t=>{
+  const records=[];
+  t.mock.method(console,'info',(tag,line)=>{assert.equal(tag,'RECETTE_REDACTION_NOEL');records.push(JSON.parse(line));});
+  const trace={...env,APP_MODE:'test',MYS_RECETTE_DIAGNOSTIC_NOEL:'true'};
+  const bad={ok:false,status:400,json:async()=>({error:{code:'invalid_json_schema',param:'text.format.schema',message:original}})};
+  for(const options of [{...env,APP_MODE:'test'},{...env,APP_MODE:'production',MYS_RECETTE_DIAGNOSTIC_NOEL:'true'}])
+    await assert.rejects(reviewChristmasFidelity(material,{env:options,fetchImpl:async()=>bad}),{status:503});
+  assert.deepEqual(records,[]);
+  const invalidPatch=(value)=>reply({issues:[{field:'familyStory',claim:'description privée du problème'}],patch:{familyStory:value}});
+  const cases=[
+    ['http',async()=>bad,{status:400,provider:'invalid_json_schema',param:'text.format.schema'}],
+    ['timeout',async()=>{throw new DOMException(original,'TimeoutError');}],
+    ['transport',async()=>{throw new Error(original);}],
+    ['response-json',async()=>({ok:true,json:async()=>{throw new SyntaxError(original);}})],
+    ['provider-status',async()=>({ok:true,json:async()=>({status:'failed'})}),{status:'failed'}],
+    ['output-limit',async()=>({ok:true,json:async()=>({status:'incomplete',incomplete_details:{reason:'max_output_tokens'}})})],
+    ['refusal',async()=>({ok:true,json:async()=>({output:[{content:[{type:'refusal',refusal:original}]}]})})],
+    ['output-json',async()=>({ok:true,json:async()=>({output:[{content:[{type:'output_text',text:original}]}]})})],
+    ['review-shape',async()=>reply({issues:[original],patch:[]})],
+    ['patch-type',async()=>invalidPatch({message:original}),{field:'familyStory'}],
+    ['field-limit',async()=>invalidPatch('é'.repeat(601)),{field:'familyStory',length:601,limit:600}],
+    ['unchanged-fix',async()=>invalidPatch(fields.familyStory),{field:'familyStory'}]
+  ];
+  for(const [code,fetchImpl,detail={}] of cases){
+    records.length=0;
+    await assert.rejects(reviewChristmasFidelity(material,{env:trace,fetchImpl}),{status:503});
+    assert.deepEqual(records,[{stage:'fact-check-start',fields:Object.keys(fields)},{stage:'fact-check-error',code,...detail}]);
+    assert.doesNotMatch(JSON.stringify(records),/Jules|calendrier|local-test-key|privée/);
+  }
+  records.length=0;
+  await assert.rejects(reviewChristmasFidelity({fields:42},{env:trace}),{status:503});
+  assert.deepEqual(records,[{stage:'fact-check-error',code:'input'}]);
+});
+
 test('la finale relue après réouverture ne montre que la rédaction corrigée et conserve les champs manuels',async()=>{
   const originals=['Cette année nous avons gardé le ruban vert de notre sapin.','Il nous vient de ma tante.'];
   const state={audience:'mes parents',title:'Un Noël de famille',message:'Maman, papa, cette carte est pour vous.',
@@ -124,7 +178,7 @@ test('la finale relue après réouverture ne montre que la rédaction corrigée 
   assert.doesNotMatch(html,/Lisbonne|Prague|Tentative de modifier/);
 });
 
-test('une panne de relecture bloque la finale et reporte le souvenir en laissant sa photo facultative',async()=>{
+test('une panne de relecture et de ses variantes bloque la finale et reporte le souvenir avec sa photo facultative',async()=>{
   const source='Nous avons décoré le sapin avec nos enfants.';
   const candidate='Notre sapin se souviendra de ce Noël passé dans les montagnes.';
   const calls=[];
@@ -133,16 +187,16 @@ test('une panne de relecture bloque la finale et reporte le souvenir en laissant
     const name=JSON.parse(request.body).text.format.name;
     calls.push(name);
     if(name==='story_turn')return reply({patch:{familyStory:candidate},next:'decor',reply:'Avez-vous un autre souvenir ?',photoQuestion:null});
-    assert.equal(name,'christmas_fidelity');
+    assert.ok(['christmas_fidelity','christmas_scene_candidates'].includes(name));
     return {ok:false,status:503};
   };
   const options={env:{...env,MYS_DIALOGUE_TRANSCRIPTION:'openai'},fetchImpl};
   const state={message:'Joyeux Noël à tous.',familyStory:'Notre arbre est décoré.',winterOriginals:{familyStory:[source]}};
   await assert.rejects(storyTurn(storyTurnInput({step:'finale',message:'Composer la carte',eligible:['familyStory'],history:[]},state),options),{status:503});
-  assert.deepEqual(calls,['story_turn','christmas_fidelity']);
+  assert.deepEqual(calls,['story_turn','christmas_fidelity','christmas_scene_candidates']);
   calls.length=0;
   const turn=await storyTurn(storyTurnInput({step:'family',message:source},{message:'Joyeux Noël à tous.'}),options);
-  assert.deepEqual(calls,['story_turn','christmas_fidelity']);
+  assert.deepEqual(calls,['story_turn','christmas_fidelity','christmas_scene_candidates']);
   assert.deepEqual(turn.deferredStory,{field:'familyStory',source});
   assert.equal(turn.patch.familyStory,undefined);
   assert.equal(turn.photoOffer?.slot,'photo');
