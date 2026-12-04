@@ -95,7 +95,7 @@ export function renderStudioVitrine(path,{months=12,legalContent=''}={}){
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${e(title)}</title><meta name="description" content="${e(copy.description||copy.title)}"><link rel="canonical" href="${e(canonical)}"><meta name="theme-color" content="#111a16">${path==='404.html'||path==='merci.html'?'<meta name="robots" content="noindex,nofollow">':''}
   <meta property="og:type" content="website"><meta property="og:title" content="${e(title)}"><meta property="og:description" content="${e(copy.description||copy.title)}"><meta property="og:image" content="${base}/assets/mys-fetes-decor.webp?v=20261204-hiver">
-  <link rel="stylesheet" href="/assets/mys-vitrine.css?v=20261204-hiver"><link rel="stylesheet" href="/assets/mys-atelier.css"></head><body class="sv">
+  <link rel="stylesheet" href="/assets/mys-vitrine.css?v=20261204-hiver"><link rel="stylesheet" href="/assets/mys-atelier.css?v=2"></head><body class="sv">
   <a class="sv-skip" href="#contenu">Aller au contenu</a>
   <header class="sv-top"><div class="sv-wrap sv-header-row"><a href="/" class="sv-brand" aria-label="MakeYourStory, accueil"><span aria-hidden="true">✧</span>MakeYourStory</a>
   <nav aria-label="Navigation principale"><a href="${links.models}">Modèles</a><a href="${links.prices}">Tarifs</a><a href="${links.guide}">Comment ça marche</a><a href="/espace/">Mon espace</a></nav></div></header>
