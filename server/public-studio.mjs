@@ -1,4 +1,4 @@
-import { escapeHtml as e, euro } from './ui.mjs';
+import { brandFooter, brandHeader, brandStyles, escapeHtml as e, euro } from './ui.mjs';
 import {occasions} from './occasion-designs.mjs';
 import { collectionCover, templates } from './selfserve-catalogue.mjs';
 
@@ -35,7 +35,7 @@ export function studioSitemap() {
   const paths=['/','/faire-parts.html','/tarifs.html','/comment-ca-marche.html','/faq.html','/a-propos.html','/contact.html'];
   return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+paths.map(path=>'<url><loc>'+base+path+'</loc></url>').join('')+'</urlset>';
 }
-const action=(text,href,kind='primary')=>`<a class="sv-button sv-button--${kind}" href="${e(href)}">${e(text)}${kind==='primary'?'<span aria-hidden="true">↗</span>':''}</a>`;
+const action=(text,href,kind='primary')=>`<a class="sv-button sv-button--${kind}" href="${e(href)}">${e(text)}${kind==='primary'?'<span aria-hidden="true">→</span>':''}</a>`;
 const eyebrow=text=>`<p class="sv-eyebrow">${e(text)}</p>`;
 const stepData=[
   ['Choisissez un modèle','Ouvrez une démonstration. Sélectionnez l’univers qui ressemble à votre événement.'],
@@ -93,14 +93,12 @@ export function renderStudioVitrine(path,{months=12,legalContent=''}={}){
   const copy=data[path], title=path==='index.html'?'MakeYourStory · Faire-part et cartes numériques':copy.title+' · MakeYourStory';
   const canonical=base+(path==='index.html'?'/':'/'+path);
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${e(title)}</title><meta name="description" content="${e(copy.description||copy.title)}"><link rel="canonical" href="${e(canonical)}"><meta name="theme-color" content="#111a16">${path==='404.html'||path==='merci.html'?'<meta name="robots" content="noindex,nofollow">':''}
+  <title>${e(title)}</title><meta name="description" content="${e(copy.description||copy.title)}"><link rel="canonical" href="${e(canonical)}"><meta name="theme-color" content="#fbf6ef">${path==='404.html'||path==='merci.html'?'<meta name="robots" content="noindex,nofollow">':''}
   <meta property="og:type" content="website"><meta property="og:title" content="${e(title)}"><meta property="og:description" content="${e(copy.description||copy.title)}"><meta property="og:image" content="${base}/assets/mys-fetes-decor.webp?v=20261204-hiver">
-  <link rel="stylesheet" href="/assets/mys-vitrine.css?v=20261204-hiver"><link rel="stylesheet" href="/assets/mys-atelier.css?v=collection-1"></head><body class="sv">
+  <link rel="stylesheet" href="/assets/mys-vitrine.css?v=20261204-hiver"><link rel="stylesheet" href="/assets/mys-atelier.css?v=maison-1">${brandStyles}</head><body class="sv">
   <a class="sv-skip" href="#contenu">Aller au contenu</a>
-  <header class="sv-top"><div class="sv-wrap sv-header-row"><a href="/" class="sv-brand" aria-label="MakeYourStory, accueil"><span aria-hidden="true">✧</span>MakeYourStory</a>
-  <nav aria-label="Navigation principale"><a href="${links.models}">Modèles</a><a href="${links.prices}">Tarifs</a><a href="${links.guide}">Comment ça marche</a><a href="/espace/">Mon espace</a></nav></div></header>
+  ${brandHeader({current:'/'+path})}
   ${legalContent?legalContent.replace(/<main\b[^>]*>/i,'<main id="contenu" class="sv-wrap sv-legal">'):`<main id="contenu">${inner(path,months)}</main>`}
-  <footer class="sv-footer"><div class="sv-wrap sv-footer-inner"><div><a href="/" class="sv-brand"><span aria-hidden="true">✧</span>MakeYourStory</a><p>Des créations numériques à partager.</p></div>
-  <nav aria-label="Pied de page"><a href="/faq.html">FAQ</a><a href="/contact.html">Contact</a><a href="/a-propos.html">À propos</a><a href="/professionnels.html">Espace pro</a><a href="/cgv.html">CGV</a><a href="/mentions-legales.html">Mentions légales</a><a href="/confidentialite.html">Confidentialité</a><a href="/politique-cookies.html">Cookies</a></nav></div></footer>
+  ${brandFooter()}
   </body></html>`;
 }
