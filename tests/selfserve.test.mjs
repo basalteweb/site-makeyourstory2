@@ -300,3 +300,67 @@ test('MakeYourStory self-serve: draft, private media, verified payment, publicat
 
 
 });
+
+test('Mes brouillons permet de reprendre à la limite et de libérer une place par confirmation',async t=>{
+  const storage=await mkdtemp(join(tmpdir(),'mys-drafts-'));
+  const config=configFrom({APP_MODE:'test',APP_URL:origin,MEDIA_DIR:storage,SELFSERVE_ENABLED:'true',LEGACY_CHECKOUT_ENABLED:'false'});
+  const {app,db}=await createApp(config);
+  const server=app.listen(3141,'127.0.0.1');
+  t.after(async()=>{await new Promise(r=>server.close(r));await db.close();await rm(storage,{force:true,recursive:true});});
+  const author=customer(), visitor=customer(), shelf='/creer/brouillons';
+  const create=(slug)=>author(shelf,{modele:slug,nouvelle:'1'});
+  const count=async()=>Number((await one(db,'select count(*) as n from selfserve_drafts')).n);
+  const links=[];
+  for(let i=0;i<7;i++) {
+    const response=await expectStatus(await create('premiers-jours'),303);
+    links.push(response.headers.get('location'));
+  }
+  const parallel=await Promise.all([create('confettis'),create('confettis')]);
+  const redirects=parallel.map(response=>response.headers.get('location'));
+  assert.ok(redirects.includes(shelf+'?modele=confettis'));
+  assert.equal(await count(),8);
+  const full=(await expectStatus(await create('a-table'),303)).headers.get('location');
+  assert.equal(full,shelf+'?modele=a-table');
+  const listed=await expectStatus(await author(full),200);
+  assert.match(listed.headers.get('cache-control'),/no-store/);
+  const body=await listed.text();
+  assert.match(body,/Vos huit places sont utilisées/);
+  for(const path of links) assert.ok(body.includes('href="'+path+'"'));
+  const reopened=await expectStatus(await author(shelf,{modele:'premiers-jours'}),303);
+  assert.ok(links.includes(reopened.headers.get('location')));
+  assert.equal(await count(),8);
+  const first=links[0], id=first.split('/').pop(), remove=first+'/supprimer';
+  const outsider=await (await expectStatus(await visitor(shelf),200)).text();
+  assert.match(outsider,/aucun brouillon actif/);
+  assert.ok(!outsider.includes(first));
+  const confirmation={confirmer:'oui',revision:'0',modele:'a-table'};
+  await expectStatus(await visitor(remove,confirmation),404);
+  const form=await (await expectStatus(await author(remove+'?modele=a-table'),200)).text();
+  assert.match(form,/Garder mon brouillon/);
+  assert.match(form,/Supprimer ce brouillon/);
+  await expectStatus(await author(remove,{revision:'0'}),400);
+  await db.query('update selfserve_drafts set revision=1 where id=$1',[id]);
+  await expectStatus(await author(remove,confirmation),409);
+  assert.equal(await count(),8);
+  const removed=await expectStatus(await author(remove,{...confirmation,revision:'1'}),303);
+  const after=await (await expectStatus(await author(removed.headers.get('location')),200)).text();
+  assert.match(after,/Créer ma carte « À la même table »/);
+  assert.equal(await count(),7);
+  await expectStatus(await author(first),404);
+  const replacement=await expectStatus(await create('a-table'),303);
+  assert.match(replacement.headers.get('location'),/^\/creer\/brouillons\/[0-9a-f-]{36}$/);
+  assert.equal(await count(),8);
+  await db.query("update selfserve_drafts set updated_at=now()-interval '31 days' where id=$1",[links[1].split('/').pop()]);
+  const withExpired=await (await expectStatus(await author(shelf),200)).text();
+  assert.ok(!withExpired.includes(links[1]));
+  assert.doesNotMatch(withExpired,/Vos huit places/);
+  assert.match((await create('a-table')).headers.get('location'),/^\/creer\/brouillons\/[0-9a-f-]{36}$/);
+  // A checkout started in another tab must still have its draft when the old confirmation is submitted.
+  const owner=await one(db,"insert into customers(email) values('draft-test@example.com') returning id");
+  const order=await one(db,`insert into orders(customer_id,product_id,product_name,category,amount,buyer_email,client_name,source)
+    select $1,id,name,category,amount,'draft-test@example.com','Test','checkout' from products where id='mariage' returning id`,[owner.id]);
+  const paidPath=links[2], paidId=paidPath.split('/').pop();
+  await db.query('update selfserve_drafts set current_order_id=$2 where id=$1',[paidId,order.id]);
+  await expectStatus(await author(paidPath+'/supprimer',confirmation),409);
+  assert.ok(await one(db,'select id from selfserve_drafts where id=$1',[paidId]));
+});

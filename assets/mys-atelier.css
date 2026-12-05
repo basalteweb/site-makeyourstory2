@@ -51,7 +51,7 @@
   .mys-creation-stage--conversation .mys-guide [role="log"] p {max-width:100%}
 }
 .mys-guide .mys-guide-photo-offer .button {
-  background:#284537;
+  background:var(--guide-mid);
   border:1px solid #c9ab7c;
   border-radius:1.6rem;
   color:#fff6e6;
@@ -62,7 +62,7 @@
 .mys-guide .mys-guide-photo-offer .button:hover,
 .mys-guide .mys-guide-photo-offer .button:focus-visible {
   border-color:#ffdfaa;
-  background:#375a47;
+  background:var(--guide-base);
 }
 .mys-guide .mys-guide-photo-offer .button:focus-visible {
   outline:2px solid #ffdfaa;

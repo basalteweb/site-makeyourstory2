@@ -48,17 +48,40 @@ export function mediationDetails({ mediator, mediatorUrl, mediatorAddress, media
   ].filter(Boolean).join(' · ');
 }
 
+export const draftsPath = '/creer/brouillons';
+export const brandStyles = '<link rel="stylesheet" href="/assets/mys-maison.css?v=1">';
+const wordmark = '<a href="/" class="mys-wordmark" aria-label="MakeYourStory, accueil"><span aria-hidden="true">✧</span>MakeYourStory</a>';
+const navLink = (label, href, current) => `<a href="${href}"${current === href ? ' aria-current="page"' : ''}>${label}</a>`;
+
+export function brandHeader({ user, current } = {}) {
+  const account = user?.admin ? ['Administration', '/admin/']
+    : user?.space === 'pro' ? ['Espace professionnel', '/pro/'] : ['Mon espace', '/espace/?accueil=1'];
+  const sections = user ? [account] : [['Modèles', '/faire-parts.html'], ['Tarifs', '/tarifs.html'], ['Comment ça marche', '/comment-ca-marche.html'], account];
+  const navigation = sections.map(([label, href]) => navLink(label, href, current)).join('')
+    + (user ? post('/espace/deconnexion', '<button type="submit">Déconnexion</button>') : '');
+  return `<header class="mys-masthead"><div class="mys-brand-wrap">${wordmark}
+    <nav class="mys-nav" aria-label="Navigation principale">
+      <div class="mys-nav-desktop">${navigation}</div>
+      <a class="mys-drafts-link" href="${draftsPath}"${current === draftsPath ? ' aria-current="page"' : ''}>Mes brouillons</a>
+      <details class="mys-nav-mobile"><summary>Menu</summary><div class="mys-nav-panel">${navigation}</div></details>
+    </nav></div></header>`;
+}
+
+export function brandFooter() {
+  const pages = [['FAQ','/faq.html'], ['Contact','/contact.html'], ['À propos','/a-propos.html'], ['Espace pro','/professionnels.html'],
+    ['CGV','/cgv.html'], ['Mentions légales','/mentions-legales.html'], ['Confidentialité','/confidentialite.html'], ['Cookies','/politique-cookies.html']];
+  return `<footer class="mys-colophon"><div class="mys-brand-wrap">${wordmark}
+    <nav aria-label="Pied de page">${pages.map(([label, href]) => navLink(label, href)).join('')}</nav></div></footer>`;
+}
+
 export function page(title, content, options = {}) {
-  const { eyebrow = '', user, wide = false, compact = false, immersive = false } = options;
+  const { eyebrow = '', user, wide = false, compact = false, immersive = false, current, paper = !user?.admin && user?.space !== 'pro' } = options;
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive"><title>${e(title)} · MakeYourStory</title>
-  <link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/plateforme.css?v=20261123-pro-achats"><script defer src="/assets/plateforme.js?v=20261123-studio"></script></head>
-  <body class="px-body${immersive?' px-invitation-body':''}"><a class="skip" href="#contenu">Aller au contenu</a>${immersive?'':`<header class="px-header"><div class="px-wrap px-top">
-  <a href="/" class="wordmark" aria-label="MakeYourStory, accueil"><span class="mark" aria-hidden="true">M</span><span><span class="wordmark-title">MAKE YOUR STORY</span><span class="wordmark-sub">VOS HISTOIRES PERSONNALISÉES</span></span></a>
-   <nav class="px-nav" aria-label="Navigation principale">${user?'':'<a href="/tarifs.html">Tarifs</a>'}${user?.admin?'<a href="/admin/">Administration</a>':user?.space==='pro'?'<a href="/pro/">Espace professionnel</a>':'<a href="/espace/?accueil=1">Mon espace</a>'}${user ? post('/espace/deconnexion', '<button class="px-link" type="submit">Déconnexion</button>') : ''}</nav>
-  </div></header>`}<main id="contenu" class="px-wrap ${wide ? 'px-wide' : ''} ${compact ? 'px-compact' : ''}">
+  <link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/plateforme.css?v=20261123-pro-achats">${immersive?'':brandStyles}<script defer src="/assets/plateforme.js?v=20261123-studio"></script></head>
+  <body class="px-body${immersive?' px-invitation-body':paper?' mys-paper':''}"><a class="skip" href="#contenu">Aller au contenu</a>${immersive?'':brandHeader({user,current})}<main id="contenu" class="px-wrap ${wide ? 'px-wide' : ''} ${compact ? 'px-compact' : ''}">
   ${immersive?'':`<div class="px-intro">${eyebrow ? `<p class="eyebrow">${e(eyebrow)}</p>` : ''}<h1>${e(title)}</h1></div>`}${content}</main>
-  <footer class="px-footer"><div class="px-wrap"><span>Une histoire signée MakeYourStory</span><a href="/contact.html">Contact</a><a href="/mentions-legales.html">Mentions légales</a>${immersive?'':'<a href="/cgv.html">CGV</a>'}<a href="/confidentialite.html">Confidentialité</a></div></footer></body></html>`;
+  ${immersive?'<footer class="px-footer"><div class="px-wrap"><span>Une histoire signée MakeYourStory</span><a href="/contact.html">Contact</a><a href="/mentions-legales.html">Mentions légales</a><a href="/confidentialite.html">Confidentialité</a></div></footer>':brandFooter()}</body></html>`;
 }
 
 export function formProblem(res, error, back, user, backLabel = 'Revenir') {

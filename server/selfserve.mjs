@@ -7,7 +7,7 @@ import { assert, checked, cookies, dateValue, digest, emailAddress, integer, mac
 import { limited, loginMail } from './auth.mjs';
 import { queueMail } from './mail.mjs';
 import { cleanWinterNotes, storyMode, storySteps, storyTurnInput, storyTurn } from './story-dialogue.mjs';
-import { area, btn, check, escapeHtml as e, euro, field, hidden, page, panel, post, submit } from './ui.mjs';
+import { area, btn, check, draftsPath, escapeHtml as e, euro, field, hidden, page, panel, post, submit, time } from './ui.mjs';
 
 import { collectionCover, templates } from './selfserve-catalogue.mjs';
 import {occasions,renderOccasion} from './occasion-designs.mjs';
@@ -36,6 +36,7 @@ const browserName = (config) => config.live ? '__Host-mys_drafts' : 'mys_drafts'
 export const draftReturnName = (config) => config.live ? '__Host-mys_draft_return' : 'mys_draft_return';
 const cookieOptions = (config) => ({ httpOnly:true, secure:config.live, sameSite:'lax', path:'/' });
 const pathTo = (id) => `/creer/brouillons/${id}`;
+const maxOpenDrafts = 8;
 const publicTo = (key) => `/i/${key}`;
 const photoTwoName = template => template==='joyeuses-fetes'?'decor.webp':'lieu.webp';
 const originalFields=['message','familyStory','decorStory'];
@@ -140,9 +141,9 @@ const editionSheets={
   eternite:'mariage',confettis:'fete','a-table':'fete','premiers-jours':'intime','billet-doux':'intime','joyeuses-fetes':'noel'
 };
 const editionStyles=slug=>['mys-edition','mys-edition-'+editionSheets[slug],'mys-edition-studio']
-  .map(sheet=>`<link rel="stylesheet" href="/assets/${sheet}.css?v=${sheet==='mys-edition-noel'?'2':'1'}">`).join('');
+  .map(sheet=>`<link rel="stylesheet" href="/assets/${sheet}.css?v=${['mys-edition-noel','mys-edition-studio'].includes(sheet)?'2':'1'}">`).join('');
 const shell = (title, body, slug, options={}) => page(title,body,options).replace('</head>',
-  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=20261204-studio-pc">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css?v=collection-1">${slug?editionStyles(slug):''}<script defer src="/assets/mys-selfserve.js?v=recit-noel-2"></script></head>`);
+  `<link rel="stylesheet" href="/assets/mys-selfserve.css?v=maison-1">${slug ? `<link rel="stylesheet" href="${productOf(slug).css}">` : ''}<link rel="stylesheet" href="/assets/mys-atelier.css?v=maison-1">${slug?editionStyles(slug):''}<script defer src="/assets/mys-selfserve.js?v=recit-noel-2"></script></head>`);
 
 export function selfserveRoutes(router,{ db, config, stripe, auth }) {
   const pilotRequired = () => process.env.MYS_DIALOGUE_PILOT_REQUIRED === 'true';
@@ -218,6 +219,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     +'<button type="button" class="button button--ghost" data-mys-letter-example="santaNote" hidden>Essayer une lettre du Père Noël</button>'
     +'</details>';
   function guideHtml(path,mode,draft) {
+    const model=productOf(draft.template);
     const noel=draft.template==='joyeuses-fetes';
     const steps=noel?storySteps:detailSteps;
     const opening=noel?storySteps.opening.question:initialQuestion(draft.template);
@@ -229,9 +231,10 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
         <button type="button" class="button button--ghost" data-mys-guide-photo="${slot}">Choisir dans ma galerie</button>
         ${mode==='openai'?`<button type="button" class="button button--ghost" data-mys-analyse="${slot}" ${has?'':'hidden'}>Confier cette photo à l’IA</button>`:''}
       </div></div>`;
-    return `<section class="mys-guide" aria-labelledby="mys-guide-title" data-mys-guide data-initial-title="${e(productOf(draft.template).name)}" data-occasion="${e(draft.template)}" data-resumed="${resumed}" data-mode="${e(mode)}" data-turn-endpoint="${path}/conversation">
+    return `<section class="mys-guide" aria-labelledby="mys-guide-title" data-mys-guide data-initial-title="${e(model.name)}" data-occasion="${e(draft.template)}" data-resumed="${resumed}" data-mode="${e(mode)}" data-turn-endpoint="${path}/conversation">
       <header class="mys-guide-intro">
-        <p class="mys-guide-kicker">L’ATELIER · ${e(productOf(draft.template).name)}</p>
+        <img class="mys-guide-art" src="${e(model.image)}" alt="">
+        <p class="mys-guide-kicker">L’ATELIER · ${e(model.name)}</p>
         <h2 id="mys-guide-title">Votre histoire commence ici.</h2>
         <p>Racontez avec vos mots. Nous chercherons ensemble les détails et les photos qui comptent.</p>
       </header>
@@ -303,14 +306,65 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     res.redirect(303,pathTo(id));
   });
   const draftOwnerClause = '(owner_id=$1::uuid or (owner_id is null and browser_digest=$2))';
+  const openDraftClause = `${draftOwnerClause} and current_order_id is null and updated_at>now()-interval '30 days'`;
   const recentOpenDrafts = (tx, owner, browser, slug = null) => many(tx,
     `select distinct on (template) id,template from selfserve_drafts
-      where ${draftOwnerClause} and current_order_id is null
-      and updated_at>now()-interval '30 days' and ($3::text is null or template=$3)
+      where ${openDraftClause} and ($3::text is null or template=$3)
       order by template,updated_at desc,id desc`,[owner,browser,slug]);
   const draftActions = (slug,existing) => existing
     ? btn('Reprendre ma carte',pathTo(existing.id))+post('/creer/brouillons',hidden('modele',slug)+hidden('nouvelle','1')+submit('Créer une nouvelle carte',true))
     : post('/creer/brouillons',hidden('modele',slug)+submit('Personnaliser gratuitement'));
+  const returnModel = value => typeof value === 'string' && Object.hasOwn(templates,value) ? value : '';
+  const modelQuery = slug => slug ? '?modele='+encodeURIComponent(slug) : '';
+  router.get(draftsPath,async(req,res)=>{
+    const mine=await many(db,`select id,template,contents->>'title' as title,revision,updated_at,
+      left(coalesce(nullif(contents->>'message',''),contents->>'story'),100) as excerpt from selfserve_drafts
+      where ${openDraftClause} order by updated_at desc,id desc`,[req.user?.id || null,browserDigest(req)]);
+    const requested=returnModel(req.query.modele);
+    const full=mine.length>=maxOpenDrafts;
+    const notice=full?'Vos huit places sont utilisées. Reprenez une carte ou choisissez un brouillon à supprimer pour en créer une nouvelle.'
+      :mine.length?'Sélectionnez une carte pour reprendre sa création.':'Vous n’avez aucun brouillon actif sur cet appareil ou dans cet espace.';
+    const list=mine.length?`<ul class="mys-draft-list">${mine.map(d=>{
+      const name=info(d).name, title=d.title||name, edit=pathTo(d.id);
+      return `<li><a class="mys-draft-open" href="${edit}" aria-label="Reprendre ${e(title)}">
+        <img src="${collectionCover(d.template)}" alt="" width="54" height="68"><span><strong>${e(title)}</strong>
+        ${d.excerpt?`<span class="mys-draft-excerpt">${e(d.excerpt)}</span>`:''}
+        <small>${!d.revision?'Brouillon vierge · ':title===name?'':e(name)+' · '}Modifié le ${e(time(d.updated_at))}</small></span></a>
+        <a class="px-link" href="${edit}/supprimer${modelQuery(requested)}" aria-label="Supprimer ${e(title)}">Supprimer</a></li>`;
+    }).join('')}</ul>`:'';
+    const create=requested&&!full&&config.selfserveEnabled
+      ? post(draftsPath,hidden('modele',requested)+hidden('nouvelle','1')+submit('Créer ma carte « '+templates[requested].name+' »')):'';
+    const catalogue=config.selfserveEnabled?btn('Choisir un modèle','/faire-parts.html',Boolean(create)||full):'';
+    const removed=req.query.supprime==='1'?'<p role="status" class="px-note">Le brouillon a été supprimé.</p>':'';
+    showPrivate(res,'Mes brouillons',removed+`<p class="mys-draft-notice">${e(notice)}</p>`+list
+      +`<div class="button-row">${create}${catalogue}${btn('Reprendre avec mon code personnel','/creer/reprendre',true)}</div>`,
+      req.user,null,{wide:false,compact:true,current:draftsPath,paper:true});
+  });
+  router.get(`${route}/supprimer`,async(req,res)=>{
+    const d=await owned(db,req,req.params.id);
+    assert(!d.current_order_id,409,'Cette carte est liée à une commande.');
+    const requested=returnModel(req.query.modele);
+    const question='Supprimer « '+(d.contents.title||info(d).name)+' » ?';
+    showPrivate(res,question,`<div class="px-panel"><p>Le texte et les photos de ce brouillon seront effacés définitivement.</p>
+      <div class="button-row">${btn('Garder mon brouillon',draftsPath+modelQuery(requested),true)}
+      ${post(pathTo(d.id)+'/supprimer',hidden('modele',requested)+hidden('revision',d.revision)+hidden('confirmer','oui')+submit('Supprimer ce brouillon'))}</div></div>`,
+      req.user,null,{wide:false,compact:true,current:draftsPath,paper:true});
+  });
+  router.post(`${route}/supprimer`,async(req,res)=>{
+    assert(req.body.confirmer==='oui',400,'Confirmez la suppression de ce brouillon.');
+    const revision=integer(req.body.revision,0,2147483647);
+    await db.transaction(async tx=>{
+      const d=await owned(tx,req,req.params.id,true);
+      assert(d.revision===revision,409,'Ce brouillon a changé. Relisez-le avant de le supprimer.');
+      const removed=await one(tx,`delete from selfserve_drafts d where d.id=$1 and d.current_order_id is null
+        and not exists(select 1 from selfserve_purchases p where p.draft_id=d.id) returning d.id`,[d.id]);
+      assert(removed,409,'Cette carte est liée à une commande.');
+    });
+    const params=new URLSearchParams({supprime:'1'});
+    const requested=returnModel(req.body.modele);
+    if(requested)params.set('modele',requested);
+    res.redirect(303,draftsPath+'?'+params);
+  });
   router.get('/creer/',async(req,res)=>{
     if(config.selfserveEnabled&&req.query.evenement==='voeux')return res.redirect(302,'/creer/modeles/joyeuses-fetes');
     const mine=await many(db,`select id,template,contents,updated_at from selfserve_drafts
@@ -363,15 +417,15 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
     const browser=owner?browserDigest(req):anonymousBrowser(req,res);
     const d=await db.transaction(async(tx)=>{
       // Reusing an owned draft never consumes a creation allowance.
-      const k=Buffer.from(digest(owner||browser),'hex').readInt32BE(0);
-      await tx.query('select pg_advisory_xact_lock($1::bigint)',[k]);
+      // An account on this device can also see its anonymous drafts.
+      const keys=[...new Set([owner,browser].filter(Boolean).map(id=>Buffer.from(digest(id),'hex').readInt32BE(0)))].sort((a,b)=>a-b);
+      for(const key of keys) await tx.query('select pg_advisory_xact_lock($1::bigint)',[key]);
       if(req.body.nouvelle!=='1') {
         const [existing]=await recentOpenDrafts(tx,owner,browser,slug);
         if(existing)return existing;
       }
-      const { count }=await one(tx,`select count(*)::int as count from selfserve_drafts
-        where current_order_id is null and ${draftOwnerClause}`,[owner,browser]);
-      assert(count<8,409,'Vous avez atteint la limite de huit brouillons actifs. Vous pouvez reprendre une carte existante.');
+      const { count }=await one(tx,`select count(*)::int as count from selfserve_drafts where ${openDraftClause}`,[owner,browser]);
+      if(count>=maxOpenDrafts) return null;
       try {
         await limited(tx,req,config,'selfserve_create_burst',12,900);
         await limited(tx,req,config,'selfserve_create_daily',48,86400);
@@ -382,7 +436,7 @@ export function selfserveRoutes(router,{ db, config, stripe, auth }) {
       return one(tx,'insert into selfserve_drafts(owner_id,browser_digest,template,contents) values($1,$2,$3,$4) returning id',
         [owner,browser,slug,{title:t.name}]);
     });
-    res.redirect(303,pathTo(d.id));
+    res.redirect(303,d?pathTo(d.id):draftsPath+modelQuery(slug));
   });
   router.get(route,async(req,res)=>{
     const d=await claim(req,await owned(db,req,req.params.id));

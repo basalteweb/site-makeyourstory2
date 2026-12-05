@@ -20,7 +20,7 @@ import { studioRoutes } from './studio.mjs';
 import { guestConversations } from './guest-messages.mjs';
 import { professionalPortal, adminProfessionals } from './professionals.mjs';
 import { professionalBillingRoutes } from './professional-billing-view.mjs';
-import { escapeHtml as e, formProblem, mediationDetails } from './ui.mjs';
+import { draftsPath, escapeHtml as e, formProblem, mediationDetails } from './ui.mjs';
 import { flushMail, pruneData } from './mail.mjs';
 
 const root = fileURLToPath(new URL('../',import.meta.url));
@@ -97,6 +97,7 @@ export async function createApp(config = configFrom(), { stripeClient } = {}) {
   auth.register(app);
   const ctx = { db, auth, config, stripe, storage };
   if (config.selfserveAvailable) selfserveRoutes(app,ctx);
+  else app.get(draftsPath, (req,res) => res.redirect(302,'/espace/'));
   commerce(app,ctx);
   clientPortal(app,ctx);
   adminPortal(app,ctx);
