@@ -4,7 +4,7 @@ import { adminBase, adminNav, clientBase, historyPanel, orderDocuments, orderOve
 import { companySettings, orderFor } from './projects.mjs';
 import { area, badge, btn, check, empty, escapeHtml as e, euro, field, hidden, links, page, panel, paymentNames, post, projectNames, ref, select, submit, time } from './ui.mjs';
 
-const entries = [['Tableau de bord','/admin/'],['Commandes',adminBase],['Studio de création','/admin/studio'],['Professionnels','/admin/professionnels'],['Clients','/admin/clients'],['Demandes','/admin/demandes'],['Notifications','/admin/notifications'],['Paramètres','/admin/parametres']];
+const entries = [['Tableau de bord','/admin/'],['Commandes',adminBase],['Films 3D','/admin/films'],['Studio de création','/admin/studio'],['Professionnels','/admin/professionnels'],['Clients','/admin/clients'],['Demandes','/admin/demandes'],['Notifications','/admin/notifications'],['Paramètres','/admin/parametres']];
 const menu = (route) => links(entries.map(([title,path])=>[title,path,route===path]));
 const resultLimit = 200;
 
@@ -14,7 +14,7 @@ export function adminPortal(router,ctx) {
   const dashboard = (req,res,title,route,content) => res.send(page(title,menu(route)+content,{user:req.user,wide:true}));
   const ordersTable = (orders) => orders.length ? `<div class="px-table-wrap"><table><thead><tr><th>Référence</th><th>Client</th><th>Création</th><th>Montant</th><th>Paiement</th><th>Avancement</th></tr></thead><tbody>
     ${orders.map(o=>`<tr><td><a class="px-link" href="${adminBase}/${o.id}">${e(ref(o))}</a><br>${e(time(o.created_at))}</td><td>${e(o.client_name)}<br>${e(o.email || o.buyer_email)}</td><td>${e(o.product_name)}</td><td>${o.source==='professional'?'Projet PRO':euro(o.amount)}</td><td>${badge(paymentNames[o.payment_status])}</td><td>${e(projectNames[o.project_status])||'—'}</td></tr>`).join('')}</tbody></table></div>` : empty('Aucune commande à afficher.');
-  const products = () => many(db,'select * from products order by amount,name');
+  const products = () => many(db,"select * from products where id <> 'film-3d' order by amount,name");
   const choices = (p) => Object.fromEntries(p.map(o=>[o.id,`${o.name} · ${euro(o.amount)}`]));
   router.get('/admin/',...guard,async(req,res)=>{
     const [metrics,recent,actions] = await Promise.all([
@@ -272,3 +272,4 @@ export function adminPortal(router,ctx) {
   });
   projectRoutes(router,ctx,adminBase,guard,true,adminNav);
 }
+

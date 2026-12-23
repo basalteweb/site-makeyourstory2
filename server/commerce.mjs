@@ -100,6 +100,17 @@ export function commerce(router, { db, config, stripe, auth }) {
   router.get('/paiement/confirmation', async (req, res) => {
     const o = await current(req, res);
     const waiting = o.payment_status === 'pending';
+    if(o.product_id==='film-3d'){
+      const paid=['paid','partial_refund'].includes(o.payment_status);
+      const message=paid?'Le studio a bien reçu votre dessin. Votre lien privé arrivera par e-mail sous 72 heures pour un dessin exploitable.'
+        :waiting?'Stripe vérifie le règlement. Vous recevrez un e-mail dès sa confirmation. Ne payez pas une deuxième fois.'
+        :'Contactez le studio si vous avez une question sur votre règlement.';
+      return res.send(page(paid?'Votre film est commandé':paymentNames[o.payment_status],
+        '<section class="px-panel"><p>'+e(ref(o))+' · Film 3D personnalisé · '+euro(o.amount)+'</p><p>'+message+'</p>'+
+        (waiting?btn('Actualiser le statut',req.originalUrl):'')+
+        (paid?btn('Suivre ma commande','/espace/commandes/'+o.id)+btn('Demander une rétractation','/retractation/',true):'')+
+        btn('Retour au studio','/',true)+'</section>',{compact:true}));
+    }
     res.send(page(o.paid_at ? 'Votre commande est enregistrée' : 'Vérification de votre paiement', `<div class="px-panel">
       <p>${e(ref(o))} · ${e(o.product_name)} · ${euro(o.amount)} ${badge(paymentNames[o.payment_status])}</p>
       ${waiting ? `<p>Nous attendons la confirmation de Stripe. Ce paiement peut prendre quelques minutes.</p>${btn('Actualiser le statut', req.originalUrl, true)}` : ''}
@@ -160,3 +171,4 @@ export function commerce(router, { db, config, stripe, auth }) {
     res.send(page('Demande enregistrée', `<div class="px-panel"><p>Votre demande de rétractation pour ${e(ref(o))} est enregistrée.</p>${btn('Revenir à ma commande', `/espace/commandes/${id}`)}</div>`, { user: req.user, compact: true }));
   });
 }
+

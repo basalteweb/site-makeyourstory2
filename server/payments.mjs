@@ -44,6 +44,8 @@ export function stripePayments(db, config, testClient) {
   async function begin(order) {
     assert(stripe && config.publicCheckout, 503, 'Les paiements en ligne sont temporairement indisponibles.');
     assert(!order.paid_at && !['abandoned', 'refunded'].includes(order.payment_status), 409, 'Cette commande ne peut plus être réglée depuis ce lien.');
+    if (order.product_id==='film-3d') assert(config.filmCheckout && order.amount===2990 && order.category==='film' && order.source==='checkout'
+      && await one(db,'select 1 from film_orders where order_id=$1',[order.id]),409,'Cette commande de film est indisponible.');
     const session = await create(order);
     assert(isLive(session) && session.metadata?.order_id === order.id && session.amount_total === order.amount && session.currency === 'eur',
       422, 'Vérification du montant impossible. Contactez MakeYourStory.');
@@ -88,6 +90,11 @@ export function stripePayments(db, config, testClient) {
     const mayRetryFailed = !selfserve || (eventKind==='checkout.session.async_payment_failed' && state.sessionStatus==='complete');
     const status = captured ? (refunded === captured ? 'refunded' : refunded ? 'partial_refund' : 'paid')
       : (order.payment_status === 'abandoned' ? 'abandoned' : state.status==='failed'&&!mayRetryFailed ? 'pending' : state.status);
+    if(order.product_id==='film-3d' && firstPaid) {
+      assert(order.category==='film' && order.amount===2990 && order.source==='checkout' && state.sessionId
+        && order.stripe_session_id===state.sessionId && state.email && emailAddress(state.email)===order.buyer_email,
+        422,'La session de paiement du film doit être vérifiée.');
+    }
     const stripeEmail = !selfserve && firstPaid && state.email ? emailAddress(state.email) : null;
     const associated = !selfserve && stripeEmail && stripeEmail !== order.buyer_email ? await customerByEmail(tx, stripeEmail) : null;
     const updated = await one(tx, `update orders set stripe_session_id=coalesce(stripe_session_id,$2),
@@ -115,6 +122,8 @@ export function stripePayments(db, config, testClient) {
       if(status==='refunded') await tx.query('update selfserve_purchases set public_key=null where order_id=$1',[order.id]);
     } else if (firstPaid) await ensureProject(tx, order.id);
     if (status === 'refunded') {
+      if(order.product_id==='film-3d') await tx.query(
+        "delete from notifications where order_id=$1 and kind in ('film','payment','new_order') and sent_at is null",[order.id]);
       await tx.query(`update projects set published_version=null,status='finalized',updated_at=now()
         where order_id=$1 and published_version is not null`, [order.id]);
     }
@@ -123,6 +132,18 @@ export function stripePayments(db, config, testClient) {
 
   async function confirmations(tx, order) {
     if (order.payment_status === 'refunded') return;
+    if (order.product_id==='film-3d') {
+      await queueMail(tx,order.buyer_email,'payment',{
+        title:`Commande de film confirmée · ${ref(order)}`,
+        message:`Votre règlement de ${euro(order.captured_amount)} est confirmé. Nous vous enverrons un lien privé sous 72 heures à cette adresse. Votre justificatif est disponible dans votre espace.`,
+        link:`${config.origin}/espace/`,button:'Mon justificatif'
+      },order.id,`payment.${order.id}`);
+      await queueMail(tx,config.adminNotify,'new_order',{
+        title:`Film à préparer · ${ref(order)}`, message:'Paiement confirmé. Le dessin est disponible dans le studio privé.',
+        link:`${config.origin}/admin/films`,button:'Ouvrir les commandes de films'
+      },order.id,`new-order.${order.id}`);
+      return;
+    }
     await queueMail(tx, order.buyer_email, 'payment', {
       title: `Paiement reçu · ${ref(order)}`,
       message: `Votre règlement de ${euro(order.captured_amount)} pour ${order.product_name} a été confirmé. Votre justificatif est disponible dans votre espace.`,
@@ -254,3 +275,4 @@ export function stripePayments(db, config, testClient) {
   }
   return { begin, webhook, syncExisting, verifySelfserve, abandon, professional };
 }
+

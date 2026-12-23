@@ -56,19 +56,19 @@ const navLink = (label, href, current) => `<a href="${href}"${current === href ?
 export function brandHeader({ user, current } = {}) {
   const account = user?.admin ? ['Administration', '/admin/']
     : user?.space === 'pro' ? ['Espace professionnel', '/pro/'] : ['Mon espace', '/espace/?accueil=1'];
-  const sections = user ? [account] : [['Modèles', '/faire-parts.html'], ['Tarifs', '/tarifs.html'], ['Comment ça marche', '/comment-ca-marche.html'], account];
+  const sections = user ? [account] : process.env.FILM_STUDIO==='true' ? [['Le film de Bulle','/#extrait'],['Questions','/#questions'],account] : [['Modèles', '/faire-parts.html'], ['Tarifs', '/tarifs.html'], ['Comment ça marche', '/comment-ca-marche.html'], account];
   const navigation = sections.map(([label, href]) => navLink(label, href, current)).join('')
     + (user ? post('/espace/deconnexion', '<button type="submit">Déconnexion</button>') : '');
   return `<header class="mys-masthead"><div class="mys-brand-wrap">${wordmark}
     <nav class="mys-nav" aria-label="Navigation principale">
       <div class="mys-nav-desktop">${navigation}</div>
-      <a class="mys-drafts-link" href="${draftsPath}"${current === draftsPath ? ' aria-current="page"' : ''}>Mes brouillons</a>
+      ${process.env.FILM_STUDIO==='true'?'<a class="mys-drafts-link" href="/">Le studio</a>':'<a class="mys-drafts-link" href="'+draftsPath+'"'+(current===draftsPath?' aria-current="page"':'')+'>Mes brouillons</a>'}
       <details class="mys-nav-mobile"><summary>Menu</summary><div class="mys-nav-panel">${navigation}</div></details>
     </nav></div></header>`;
 }
 
 export function brandFooter() {
-  const pages = [['FAQ','/faq.html'], ['Contact','/contact.html'], ['À propos','/a-propos.html'], ['Espace pro','/professionnels.html'],
+  const pages = process.env.FILM_STUDIO==='true' ? [['Questions','/#questions'],['Écrire au studio','mailto:contact@makeyourstory.fr'],['CGV','/cgv.html'],['Rétractation','/retractation/'],['Mentions légales','/mentions-legales.html'],['Confidentialité','/confidentialite.html']] : [['FAQ','/faq.html'], ['Contact','/contact.html'], ['À propos','/a-propos.html'], ['Espace pro','/professionnels.html'],
     ['CGV','/cgv.html'], ['Mentions légales','/mentions-legales.html'], ['Confidentialité','/confidentialite.html'], ['Cookies','/politique-cookies.html']];
   return `<footer class="mys-colophon"><div class="mys-brand-wrap">${wordmark}
     <nav aria-label="Pied de page">${pages.map(([label, href]) => navLink(label, href)).join('')}</nav></div></footer>`;
@@ -90,3 +90,4 @@ export function formProblem(res, error, back, user, backLabel = 'Revenir') {
   return res.status(status).send(page(status === 404 ? 'Page introuvable' : 'Vérifiez votre demande',
     `<div class="px-panel"><p role="alert">${e(message)}</p>${btn(backLabel, back, true)}</div>`, { user, compact: true }));
 }
+

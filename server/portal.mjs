@@ -14,6 +14,7 @@ export const adminBase = '/admin/commandes';
 export const professionalBase='/pro/projets';
 const navFor = (base, o, selected) => {
   const admin=base===adminBase||base===professionalBase;
+  if(o.product_id==='film-3d') return links([['Commande',base+'/'+o.id,true],admin?['Films 3D','/admin/films',false]:['Mes commandes','/espace/?accueil=1',false]]);
   const entries = [[base===professionalBase?'Projet':'Commande', ''], ...(o.project_id ? [[admin?'Création du client':'Ma création','creation'],...(admin?[['Ouvrir le studio','studio']]:[]),[admin?'Éléments du client':'Ma préparation',admin?'elements':'preparer'],[admin?'Messages du client':'Échanges','messages'],[admin?'Invités du client':'Mes invités','invites']] : [])];
   return links(entries.map(([text,sub])=>[text,`${base}/${o.id}${sub ? `/${sub}` : ''}`,sub===selected]));
 };
@@ -87,12 +88,18 @@ export function clientPortal(router, ctx) {
       }
     }
     const hasStudio=ctx.config.selfserveAvailable && await one(db,'select id from selfserve_drafts where owner_id=$1 limit 1',[req.user.id]);
-    if(!hasStudio && !req.user.admin && req.query.accueil!=='1' && orders.length===1 && readyOrder(orders[0]) && ['confirmed','waiting_details'].includes(orders[0].status) && !orders[0].intake?.submitted_at) return res.redirect(303,`${clientBase}/${orders[0].id}/preparer`);
+    if(!hasStudio && !req.user.admin && req.query.accueil!=='1' && orders.length===1 && orders[0].product_id!=='film-3d' && readyOrder(orders[0]) && ['confirmed','waiting_details'].includes(orders[0].status) && !orders[0].intake?.submitted_at) return res.redirect(303,`${clientBase}/${orders[0].id}/preparer`);
     const history = await many(db,`select t.* from timeline t join orders o on o.id=t.order_id
       where o.customer_id=$1 and not t.internal order by t.created_at desc limit 6`, [req.user.id]);
-    const cards=dashboardCards(orders);
+    const filmOrders=orders.filter(o=>o.product_id==='film-3d');
+    const cards=filmOrders.map(o=>panel(o.product_name+' · '+ref(o),badge(paymentNames[o.payment_status])+
+      '<p>'+euro(o.amount)+' · '+e(time(o.created_at))+'</p>'+btn('Suivre ma commande et voir mes justificatifs',clientBase+'/'+o.id))).join('')+
+      dashboardCards(orders.filter(o=>o.product_id!=='film-3d'));
     const unread=orders.reduce((n,o)=>n+Number(o.unread)+Number(o.guest_unread),0);
     const live=orders.filter(o=>o.studio_live||shareActive(o)).length;
+    if(filmOrders.length && filmOrders.length===orders.length && !hasStudio){
+      return res.send(page('Mes films',cards+btn('Retour au studio','/',true),{user:req.user,compact:true}));
+    }
     res.send(page('Mon tableau de bord', `<section class="px-welcome"><div><p class="eyebrow">VOTRE ESPACE PERSONNEL</p><h2>Les belles histoires<br>commencent ici.</h2><p>Bienvenue${orders[0]?.client_name?`, ${e(orders[0].client_name)}`:''}. Vos souvenirs, votre création et les réponses de vos proches, réunis au même endroit.</p></div><div class="px-welcome-art" aria-hidden="true"><span>pour vous</span><b>♡</b><em>Make your story</em></div></section>
       <div class="px-dashboard-counts"><span><strong>${orders.length}</strong> création${orders.length>1?'s':''}</span><span><strong>${live}</strong> lien${live>1?'s':''} à partager</span><span><strong>${unread}</strong> message${unread>1?'s':''} à lire</span></div>
       ${cards?`<div class="px-section-heading"><h2>Vos histoires</h2><p>Un souvenir qui devient une expérience.</p></div><div class="px-card-grid">${cards}</div>`:panel('Votre première histoire',empty('Votre commande apparaîtra ici avec tous ses éléments dès qu’elle sera associée à votre adresse e-mail.')+btn('Découvrir les créations','/exemples.html',true))}
@@ -108,6 +115,18 @@ export function clientPortal(router, ctx) {
   });
   router.get(`${clientBase}/:id`, auth.require, async (req,res) => {
     const o = await orderFor(db,req.params.id,req.user);
+    if(o.product_id==='film-3d'){
+      const film=ctx.config.filmSchema && await one(db,'select delivered_at,expires_at,expires_at>now() as available from film_orders where order_id=$1',[o.id]);
+      const message=o.payment_status==='refunded'?'Votre commande a été remboursée. Le lien de téléchargement est désactivé.'
+        : !o.paid_at?'Votre paiement n’a pas été confirmé.'
+        : !film || film.delivered_at && !film.available?'La période de téléchargement est terminée.'
+        : film.delivered_at?'Votre film est prêt. Retrouvez le lien privé dans vos e-mails. Il est valable jusqu’au '+e(time(film.expires_at))+'.'
+        :'Votre dessin a été reçu. Vous recevrez le lien privé par e-mail sous 72 heures après paiement pour un dessin exploitable.';
+      const docs=await orderDocuments(db,o);
+      return res.send(page('Mon film · '+ref(o),clientNav(o)+panel('Suivi de mon film','<p>'+message+'</p>'+
+        '<p><a class="px-link" href="mailto:contact@makeyourstory.fr">Écrire au studio</a></p>')+
+        orderOverview(o,docs,clientBase,false)+(o.paid_at?btn('Demander une rétractation','/retractation/',true):''),{user:req.user,compact:true}));
+    }
     if(o.project_id && readyOrder(o) && ['confirmed','waiting_details'].includes(o.project_status) && req.query.details!=='1') return res.redirect(303,`${clientBase}/${o.id}/preparer`);
     const [history,docs] = await Promise.all([many(db,'select * from timeline where order_id=$1 and not internal order by created_at desc limit 100',[o.id]),orderDocuments(db,o)]);
     const studio=ctx.config.selfserveAvailable && await one(db,`select p.draft_id,p.expires_at
@@ -118,6 +137,12 @@ export function clientPortal(router, ctx) {
        +btn('Retrouver mon lien et mon QR code',`/creer/brouillons/${studio.draft_id}`,true)):'';
     res.send(page(`${o.product_name} · ${ref(o)}`, clientNav(o)+orderOverview(o,docs,clientBase,false)+studioSummary+clientHistoryPanel(history)
       +(o.source==='checkout'&&o.paid_at?`<p>${btn('Demander une rétractation','/retractation/',true)}</p>`:''), { user:req.user, wide:true }));
+  });
+  router.use(clientBase+'/:id/:section',auth.require,async(req,res,next)=>{
+    if(['note','fichiers'].includes(req.params.section))return next();
+    const o=await orderFor(db,req.params.id,req.user);
+    if(o.product_id==='film-3d')return res.redirect(303,clientBase+'/'+o.id);
+    next();
   });
   projectRoutes(router,ctx,clientBase,[auth.require],false,clientNav);
   intakeRoutes(router,ctx,clientNav);
@@ -406,3 +431,4 @@ export function projectRoutes(router, ctx, base, guard, admin, nav, scope=admin)
   });
   guestManagement(router,ctx,base,guard,admin,nav,scope);
 }
+

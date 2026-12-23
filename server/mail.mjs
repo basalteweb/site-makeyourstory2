@@ -81,7 +81,7 @@ export async function flushMail(db, config) {
     try {
       const providerId = await sendMail(config, transport, row);
       await db.query('update notifications set sent_at=now(),provider_id=$2,error_code=null,content=$3 where id=$1',
-        [row.id, providerId, row.kind === 'login' ? { title, message } : row.content]);
+        [row.id, providerId, ['login','film'].includes(row.kind) ? { title, message } : row.content]);
     } catch (err) {
       const code = /^resend_\d{3}$/.test(err.message) ? err.message
         : transport && Number.isInteger(err.responseCode) ? `smtp_${err.responseCode}` : 'unavailable';
@@ -99,3 +99,4 @@ export async function pruneData(db) {
   await db.query(`update responses r set dietary=null,dietary_consent_at=null from events e
     where e.id=r.event_id and r.dietary is not null and (e.event_date is null or e.event_date + 7 < (now() at time zone 'Europe/Paris')::date)`);
 }
+

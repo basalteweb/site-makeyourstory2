@@ -1,3 +1,4 @@
+import {filmRoutes,pruneFilms} from './films.mjs';
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -96,6 +97,30 @@ export async function createApp(config = configFrom(), { stripeClient } = {}) {
   app.use(['/espace','/admin','/pro','/retractation','/creer'],auth.load);
   auth.register(app);
   const ctx = { db, auth, config, stripe, storage };
+  await filmRoutes(app,ctx);
+  if(process.env.FILM_STUDIO==='true'){
+    const base=resolve(root,'films');
+    app.use('/media',express.static(resolve(base,'media'),{index:false,dotfiles:'deny',maxAge:3600000,fallthrough:false}));
+    app.get(['/style.css','/film.js'],(req,res)=>res.sendFile(resolve(base,req.path.toLowerCase().endsWith('.css')?'style.css':'film.js')));
+    app.get(['/','/index.html'],async(_req,res)=>{
+      const doc=await readFile(resolve(base,'index.html'),'utf8');
+      res.set('Cache-Control','no-cache').type('html').send(doc.replace('data-studio="preview"','data-studio="server"'));
+    });
+    app.get(['/cgv.html','/confidentialite.html','/mentions-legales.html'],async(req,res)=>{
+      const settings=await companySettings(db);
+      const html=await readFile(resolve(base,req.path.slice(1).toLowerCase()),'utf8');
+      const business=e([settings.business_name||'BASALTE-WEB',settings.business_siret?'SIRET '+settings.business_siret:'',settings.business_address].filter(Boolean).join(' · '));
+      res.set('Cache-Control','no-cache').type('html').send(html
+        .replaceAll('{{BUSINESS}}',()=>business).replaceAll('{{HOST}}',()=>e(config.hostingName||'OVH'))
+        .replaceAll('{{MEDIATOR}}',()=>mediationDetails(config)||'Coordonnées à confirmer avant l’ouverture des commandes.')
+        .replaceAll('{{VAT_NOTICE}}',()=>e(config.vatNotice||'')).replaceAll('{{TERMS}}',()=>e(config.termsVersion||'')));
+    });
+    app.get('/sitemap.xml',(_req,res)=>res.type('application/xml').send('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>'+e(config.origin)+'/</loc></url></urlset>'));
+    app.get(['/creer/','/commande/','/tarifs.html','/commander.html','/faire-parts.html','/album-emotion.html','/categories.html','/invitation-anniversaire.html','/faire-part-naissance.html','/invitation-mariage.html','/annonce-deces.html','/a-propos.html','/demande-personnalisee.html','/exemples.html','/professionnels.html','/stories/demo/','/stories/demo/index.html','/stories/demo/album-emotion.html','/faq.html','/comment-ca-marche.html','/avis.html','/categories/:type'],(req,res)=>res.redirect(302,req.path==='/faq.html'?'/#questions':req.path==='/exemples.html'?'/#extrait':'/'));
+    app.get('/politique-cookies.html',(_req,res)=>res.redirect(302,'/confidentialite.html'));
+    app.get('/contact.html',(_req,res)=>res.redirect(302,'/#questions'));
+    app.post(['/commande/recapitulatif','/commande/paiement'],(_req,res)=>res.redirect(303,'/'));
+  }
   if (config.selfserveAvailable) selfserveRoutes(app,ctx);
   else app.get(draftsPath, (req,res) => res.redirect(302,'/espace/'));
   commerce(app,ctx);
@@ -207,7 +232,7 @@ export async function createApp(config = configFrom(), { stripeClient } = {}) {
   const work = async()=>{
     if (working) return;
     working=true;
-    try { await flushMail(db,config); await pruneData(db); if (config.selfserveAvailable) await pruneSelfserveDrafts(db); }
+    try { await flushMail(db,config); await pruneData(db); await pruneFilms(ctx); if (config.selfserveAvailable) await pruneSelfserveDrafts(db); }
     catch (error) { console.error('background_job_retry',error.code||error.name); }
     finally { working=false; }
   };
@@ -219,3 +244,4 @@ async function missingPage(req,res,studioShowcase=false) {
   const html=await readFile(resolve(root,'404.html'),'utf8');
   res.status(404).type('html').send(html);
 }
+
