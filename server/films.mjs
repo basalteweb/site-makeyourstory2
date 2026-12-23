@@ -1,3 +1,4 @@
+import { filmPrice, filmOrderAmounts } from './film-price.mjs';
 import multer from 'multer';
 import sharp from 'sharp';
 import { fileTypeFromFile } from 'file-type';
@@ -13,7 +14,7 @@ import { btn, check, escapeHtml as e, page, panel, post, ref, submit, time } fro
 const MB=1024**2;
 const drawingUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*MB,files:1,fields:6,fieldSize:512,parts:9}}).single('drawing');
 const paid=`o.paid_at is not null and o.payment_status in ('paid','partial_refund')
-  and o.product_id='film-3d' and o.amount=2990 and o.captured_amount=2990 and o.currency='eur'
+  and o.product_id='film-3d' and o.amount in (${filmOrderAmounts.join(',')}) and o.captured_amount=o.amount and o.currency='eur'
   and o.stripe_session_id is not null and o.source='checkout' and o.refunded_amount<o.captured_amount`;
 const open=`(${paid}) and (f.expires_at is null or f.expires_at>now())`;
 const joinOrders='from film_orders f join orders o on o.id=f.order_id';
@@ -44,7 +45,7 @@ export async function filmRoutes(router,{db,config,storage,stripe,auth}){
     process.env.FILM_STUDIO==='true' && process.env.FILM_CHECKOUT==='true');
   router.get('/films/config',(_req,res)=>{
     privatePage(res);
-    res.json({enabled:config.filmCheckout,price:2990,currency:'eur'});
+    res.json({enabled:config.filmCheckout,price:filmPrice,currency:'eur'});
   });
   if(!config.filmSchema)return;
   router.post('/films/commande',async(req,res,next)=>{
@@ -62,13 +63,14 @@ export async function filmRoutes(router,{db,config,storage,stripe,auth}){
       await tx.query('select pg_advisory_xact_lock(hashtext($1))',[key]);
       const old=await one(tx,`select o.*,f.input_digest from orders o left join film_orders f on f.order_id=o.id where o.checkout_key=$1`,[key]);
       if(old){
+        assert(old.amount===filmPrice,409,'Le tarif a changé. Rechargez la page pour démarrer une nouvelle commande.');
         assert(old.input_digest===fingerprint && old.buyer_email===email,409,'Votre demande a changé. Vérifiez le récapitulatif.');
         return old;
       }
       const person=await customerByEmail(tx,email);
       const row=await one(tx,`insert into orders(customer_id,product_id,product_name,category,amount,buyer_email,client_name,source,
-        terms_version,terms_accepted_at,checkout_key,delivery_hours) values ($1,'film-3d','Film 3D personnalisé','film',2990,$2,$2,
-        'checkout',$3,now(),$4,72) returning *`,[person.id,email,config.termsVersion,key]);
+        terms_version,terms_accepted_at,checkout_key,delivery_hours) values ($1,'film-3d','Film 3D personnalisé','film',$5,$2,$2,
+        'checkout',$3,now(),$4,72) returning *`,[person.id,email,config.termsVersion,key,filmPrice]);
       await tx.query('insert into film_orders(order_id,first_name,drawing,input_digest) values ($1,$2,$3,$4)',[row.id,first,drawing,fingerprint]);
       await addHistory(tx,row.id,'checkout','Film personnalisé · dessin reçu, autorisation et CGV confirmées');
       await storage.put(drawing,image);

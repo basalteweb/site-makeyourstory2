@@ -1,3 +1,4 @@
+import { filmPrice, filmOrderAmounts } from './film-price.mjs';
 import Stripe from 'stripe';
 import { addHistory, customerByEmail, ensureProject, one } from './db.mjs';
 import { assert, emailAddress, httpsUrl, token } from './common.mjs';
@@ -44,7 +45,7 @@ export function stripePayments(db, config, testClient) {
   async function begin(order) {
     assert(stripe && config.publicCheckout, 503, 'Les paiements en ligne sont temporairement indisponibles.');
     assert(!order.paid_at && !['abandoned', 'refunded'].includes(order.payment_status), 409, 'Cette commande ne peut plus être réglée depuis ce lien.');
-    if (order.product_id==='film-3d') assert(config.filmCheckout && order.amount===2990 && order.category==='film' && order.source==='checkout'
+    if (order.product_id==='film-3d') assert(config.filmCheckout && order.amount===filmPrice && order.category==='film' && order.source==='checkout'
       && await one(db,'select 1 from film_orders where order_id=$1',[order.id]),409,'Cette commande de film est indisponible.');
     const session = await create(order);
     assert(isLive(session) && session.metadata?.order_id === order.id && session.amount_total === order.amount && session.currency === 'eur',
@@ -91,7 +92,7 @@ export function stripePayments(db, config, testClient) {
     const status = captured ? (refunded === captured ? 'refunded' : refunded ? 'partial_refund' : 'paid')
       : (order.payment_status === 'abandoned' ? 'abandoned' : state.status==='failed'&&!mayRetryFailed ? 'pending' : state.status);
     if(order.product_id==='film-3d' && firstPaid) {
-      assert(order.category==='film' && order.amount===2990 && order.source==='checkout' && state.sessionId
+      assert(order.category==='film' && filmOrderAmounts.includes(order.amount) && order.source==='checkout' && state.sessionId
         && order.stripe_session_id===state.sessionId && state.email && emailAddress(state.email)===order.buyer_email,
         422,'La session de paiement du film doit être vérifiée.');
     }

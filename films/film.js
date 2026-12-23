@@ -20,7 +20,7 @@ function note(){
 async function status(){
  if(preview)return;
  $('[data-legacy]').hidden=false;
- try{const r=await fetch('/films/config',{cache:'no-store'});const c=await r.json();ready=r.ok&&c.enabled===true&&c.price===2990&&c.currency==='eur'}catch{ready=false}
+ try{const r=await fetch('/films/config',{cache:'no-store'});const c=await r.json();ready=r.ok&&c.enabled===true&&c.price===499&&c.currency==='eur'}catch{ready=false}
  note()
 }
 const configured=status();
@@ -30,7 +30,7 @@ function show(i){
  $('#progress').textContent=i===3?'MAKE YOUR STORY':'ÉTAPE '+(i+1)+' SUR 3';
  $('#titre').textContent=['Son dessin','Sa dédicace','Votre film','Fin de la démo'][i];
  back.hidden=i===0||i===3;
- next.textContent=i===3?'Terminer':i===2?(ready&&!trial?'Payer 29,90 €':'Simuler la commande'):'Continuer';
+ next.textContent=i===3?'Terminer':i===2?(ready&&!trial?'Payer 4,99 €':'Simuler la commande'):'Continuer';
  if(i===2){$('#summaryName').textContent=first.value.trim();$('#summaryEmail').textContent=email.value.trim();$('#summaryPic').src=$('#thumb').src}
  order.scrollTop=0;$('#titre').focus({preventScroll:true})
 }
@@ -80,5 +80,5 @@ form.addEventListener('submit',async e=>{
   const dest=new URL(result.url);if(dest.protocol!=='https:'||dest.hostname!=='checkout.stripe.com')throw Error();
   location.assign(dest.href);
  }catch{error.textContent='Impossible de joindre le paiement. Vérifiez votre connexion et réessayez.'}
- finally{busy=false;next.disabled=back.disabled=false;next.textContent='Payer 29,90 €'}
+ finally{busy=false;next.disabled=back.disabled=false;next.textContent='Payer 4,99 €'}
 });

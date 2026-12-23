@@ -1,8 +1,9 @@
 set search_path to makeyourstory, pg_catalog;
 -- Deliberately absent from the legacy invitation checkout.
 insert into products (id, name, amount, category, active)
-values ('film-3d', 'Film 3D personnalisé', 2990, 'film', false)
-on conflict (id) do nothing;
+values ('film-3d', 'Film 3D personnalisé', 499, 'film', false)
+on conflict (id) do update set amount = excluded.amount
+  where products.category = 'film' and products.amount = 2990;
 create table if not exists film_orders (
   order_id uuid primary key references orders(id),
   first_name text not null,
